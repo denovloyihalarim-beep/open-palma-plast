@@ -1,6 +1,7 @@
 """Telegram bot: ro'yxatdan o'tish, Mini App'ni ochish, admin boshqaruvi."""
 import logging
 import re
+from datetime import datetime, timezone
 from html import escape
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -110,16 +111,10 @@ async def finish_registration(target: Message, state: FSMContext, user_tg_id: in
         "🎉 <b>Ro'yxatdan o'tdingiz!</b>\n\nEndi katalogni ko'rib, buyurtma berishingiz mumkin. Pastdagi tugmani bosing 👇",
         reply_markup=shop_kb(),
     )
-    for chat_id in notify.admin_targets():
-        try:
-            await bot.send_message(
-                chat_id,
-                f"👤 Yangi mijoz: <b>{escape(data.get('full_name') or '')}</b>"
-                + (f" · 🏢 {escape(data['company_name'])}" if data.get("company_name") else "")
-                + f"\n📞 {escape(data.get('phone') or '')}",
-            )
-        except Exception:  # noqa: BLE001
-            pass
+    try:
+        await notify.new_user(user)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Yangi mijoz xabari yuborilmadi: %s", e)
 
 
 # ---------- /start va ro'yxatdan o'tish ----------
@@ -245,10 +240,50 @@ async def cmd_contact(message: Message):
 
 # ---------- Admin ----------
 
+def can_manage(call: CallbackQuery) -> bool:
+    """Admin yoki buyurtmalar guruhining a'zosi (guruh — faqat xodimlar uchun)."""
+    chat_id = call.message.chat.id if call.message else None
+    return store.is_admin(call.from_user.id) or (chat_id is not None and chat_id == store.orders_chat_id())
+
+
+async def refresh_order_message(call: CallbackQuery, order: Order, note: str):
+    try:
+        await call.message.edit_text(
+            notify.order_text(order, for_admin=True) + f"\n\n<i>{note}</i>",
+            reply_markup=notify.admin_keyboard(order),
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@router.callback_query(F.data.startswith("take:"))
+async def take_order(call: CallbackQuery):
+    if not can_manage(call):
+        await call.answer("Faqat xodimlar uchun", show_alert=True)
+        return
+    order_id = int(call.data.split(":")[1])
+    async with Session() as s:
+        order = await s.scalar(
+            select(Order).where(Order.id == order_id).options(selectinload(Order.items), selectinload(Order.user))
+        )
+        if not order:
+            await call.answer("Buyurtma topilmadi", show_alert=True)
+            return
+        if order.assigned_tg_id and order.assigned_tg_id != call.from_user.id:
+            await call.answer(f"Bu buyurtmani {order.assigned_name} allaqachon olgan", show_alert=True)
+            return
+        order.assigned_tg_id = call.from_user.id
+        order.assigned_name = call.from_user.full_name
+        order.taken_at = datetime.now(timezone.utc)
+        await s.commit()
+    await refresh_order_message(call, order, f"✋ {escape(call.from_user.full_name)} oldi — {datetime.now(notify.TZ):%H:%M}")
+    await call.answer("Buyurtma sizga biriktirildi ✅")
+
+
 @router.callback_query(F.data.startswith("st:"))
 async def admin_status(call: CallbackQuery):
-    if not store.is_admin(call.from_user.id):
-        await call.answer("Faqat admin uchun", show_alert=True)
+    if not can_manage(call):
+        await call.answer("Faqat xodimlar uchun", show_alert=True)
         return
     _, order_id, status = call.data.split(":")
     if status not in ORDER_STATUSES:
@@ -263,17 +298,14 @@ async def admin_status(call: CallbackQuery):
             return
         changed = order.status != status
         order.status = status
+        if not order.assigned_tg_id:  # holatni o'zgartirgan xodim mas'ul bo'ladi
+            order.assigned_tg_id = call.from_user.id
+            order.assigned_name = call.from_user.full_name
+            order.taken_at = datetime.now(timezone.utc)
         await s.commit()
     if changed:
         await notify.status_changed(order.id)
-    by = escape(call.from_user.full_name)
-    try:
-        await call.message.edit_text(
-            notify.order_text(order, for_admin=True) + f"\n\n<i>✏️ {by} tomonidan yangilandi</i>",
-            reply_markup=notify.admin_keyboard(order),
-        )
-    except Exception:  # noqa: BLE001
-        pass
+    await refresh_order_message(call, order, f"✏️ {escape(call.from_user.full_name)} — {ORDER_STATUSES[status]} ({datetime.now(notify.TZ):%H:%M})")
     await call.answer(ORDER_STATUSES[status])
 
 
@@ -302,9 +334,19 @@ async def cmd_admin(message: Message):
         f"🟡 Yangi buyurtmalar: <b>{new}</b>\n"
         f"📦 Faol buyurtmalar: <b>{active}</b>\n\n"
         "• Buyurtmalarni guruhga yo'naltirish: botni guruhga qo'shing va guruhda <code>/guruh</code> yozing\n"
+        "• Bugungi hisobot: <code>/hisobot</code>\n"
         "• Hammaga xabar: <code>/xabar matn</code>",
         reply_markup=admin_kb() if message.chat.type == "private" else None,
     )
+
+
+@router.message(Command("hisobot"))
+async def cmd_report(message: Message):
+    if not store.is_admin(message.from_user.id) and message.chat.id != store.orders_chat_id():
+        return
+    text = await notify.daily_report()
+    if message.chat.id not in notify.admin_targets():
+        await message.answer(text)
 
 
 @router.message(Command("guruh"))

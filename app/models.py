@@ -100,6 +100,10 @@ class Order(Base):
     delivery_fee: Mapped[int] = mapped_column(Integer, default=0)
     total: Mapped[int] = mapped_column(Integer, default=0)
     admin_note: Mapped[str | None] = mapped_column(Text)
+    assigned_tg_id: Mapped[int | None] = mapped_column(BigInteger)  # "Men oldim" bosgan xodim
+    assigned_name: Mapped[str | None] = mapped_column(String(128))
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminded: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

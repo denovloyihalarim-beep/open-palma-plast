@@ -9,7 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import store
+from . import notify, store
 from .admin_api import router as admin_router
 from .api import router as api_router
 from .bot import run_polling
@@ -29,10 +29,11 @@ async def lifespan(app: FastAPI):
     await init_db()
     await seed()
     await store.load()
-    bot_task = asyncio.create_task(run_polling())
+    tasks = [asyncio.create_task(run_polling()), asyncio.create_task(notify.scheduler())]
     log.info("Open Palma Plast ishga tushdi")
     yield
-    bot_task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="Open Palma Plast", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

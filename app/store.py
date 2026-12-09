@@ -18,6 +18,10 @@ DEFAULTS: dict[str, str] = {
     "min_order_sum": "0",
     "payments": "cash,click,payme,transfer",
     "orders_chat_id": str(ADMIN_CHAT_ID or ""),
+    "notify_new_users": "1",  # yangi mijoz ro'yxatdan o'tsa guruhga xabar
+    "remind_minutes": "10",  # yangi buyurtmani hech kim olmasa, necha daqiqadan keyin eslatish (0 — o'chiq)
+    "report_time": "19:00",  # kunlik hisobot vaqti (Toshkent), bo'sh — o'chiq
+    "last_report_date": "",
     "welcome_text": "Sifatli plyonka va paketlar — to'g'ridan-to'g'ri ishlab chiqaruvchidan.",
 }
 

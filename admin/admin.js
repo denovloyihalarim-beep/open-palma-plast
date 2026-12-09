@@ -245,7 +245,7 @@
         <td><b>#${x.id}</b><div class="muted sm nowrap">${fdate(x.created_at)}</div></td>
         <td><div class="strong">${esc(x.user && x.user.full_name)}</div><div class="muted sm">${esc(x.user && x.user.phone)}${x.user && x.user.company_name ? " · " + esc(x.user.company_name) : ""}</div></td>
         <td class="hide-m sm">${x.items.map((i) => `${esc(i.name)} <span class="muted">× ${num(i.qty)} ${esc(i.unit)}</span>`).join("<br>")}</td>
-        <td>${badge(x.status)}</td>
+        <td>${badge(x.status)}${x.assigned_name ? `<div class="muted sm" style="margin-top:4px">👨‍💼 ${esc(x.assigned_name)}</div>` : ""}</td>
         <td class="hide-m sm">${x.delivery_type === "pickup" ? "🏭 Olib ketish" : "🚚 Yetkazish"}<div class="muted">${esc(x.payment_label)}</div></td>
         <td class="num strong">${money(x.total)}</td></tr>`).join("")}</tbody></table></div>
       <div class="pager"><span>Jami: ${r.total} ta</span><div style="display:flex;gap:6px;align-items:center">
@@ -287,7 +287,7 @@
     const body = `
       <div class="card card-pad"><div class="card-title">Holat ${badge(o.status)}</div>${steps}
         ${next.length || o.status !== "cancelled" && o.status !== "done" ? `<div class="st-actions" style="margin-top:12px">${next.map((s) => `<button class="btn sm" data-set="${s}">→ ${STATUS[s]}</button>`).join("")}${o.status !== "cancelled" && o.status !== "done" ? `<button class="btn sm danger" data-set="cancelled">Bekor qilish</button>` : ""}</div>` : ""}
-        <p class="muted sm" style="margin:10px 0 0">Holat o'zgarganda mijozga Telegram'da avtomatik xabar boradi.</p></div>
+        <p class="muted sm" style="margin:10px 0 0">${o.assigned_name ? `👨‍💼 Mas'ul: <b>${esc(o.assigned_name)}</b>${o.taken_at ? ` · ${fdate(o.taken_at)}` : ""}<br>` : ""}Holat o'zgarganda mijozga Telegram'da avtomatik xabar boradi.</p></div>
       <div class="card card-pad"><div class="card-title">Mijoz</div><dl class="kv">
         <dt>Ism</dt><dd>${esc(u.full_name)}</dd>
         <dt>Telefon</dt><dd><a href="tel:${esc(u.phone)}">${esc(u.phone)}</a></dd>
@@ -570,6 +570,11 @@
           </div>
           <div class="card card-pad stack"><div class="card-title" style="margin:0">Bildirishnomalar</div>
             ${f("orders_chat_id", "Buyurtmalar guruhi ID si", "-100...", "Botni guruhga qo'shib, guruhda /guruh yozsangiz avtomatik to'ladi. Bo'sh bo'lsa — adminlarga shaxsan.")}
+            <label class="switch"><input type="checkbox" id="s_nu" ${s.notify_new_users === "1" ? "checked" : ""}><i></i>Yangi mijoz ro'yxatdan o'tsa xabar berish</label>
+            <div class="grid2">
+              ${f("remind_minutes", "Eslatma (daqiqa)", "10", "Yangi buyurtmani hech kim olmasa. 0 — o'chiq")}
+              ${f("report_time", "Kunlik hisobot vaqti", "19:00", "Bo'sh — o'chiq")}
+            </div>
           </div>
           <div class="card"><div class="card-pad card-title" style="margin:0">Telegram adminlar <small>Botda <code>/admin parol</code> yozib qo'shiladi</small></div>
             ${r.admins.length ? r.admins.map((a) => `<div class="list-row"><div style="flex:1"><div class="strong">${esc(a.name || "Admin")}</div><div class="muted sm">ID ${a.tg_id}${a.username ? " · @" + esc(a.username) : ""}</div></div>${a.fixed ? `<span class="badge off">.env</span>` : `<button class="btn ghost sm" data-rmadmin="${a.tg_id}">Olib tashlash</button>`}</div>`).join("") : `<div class="empty sm">Hali Telegram admin yo'q</div>`}
@@ -581,6 +586,8 @@
       const data = {};
       el.querySelectorAll("[data-k]").forEach((i) => (data[i.dataset.k] = i.value));
       data.shop_open = document.getElementById("s_open").checked ? "1" : "0";
+      data.notify_new_users = document.getElementById("s_nu").checked ? "1" : "0";
+      if (data.report_time && !/^\d{1,2}:\d{2}$/.test(data.report_time.trim())) return toast("Hisobot vaqti 19:00 ko'rinishida bo'lsin", true);
       const ps = [...el.querySelectorAll("[data-pay]")].filter((i) => i.checked).map((i) => i.dataset.pay);
       if (!ps.length) return toast("Kamida bitta to'lov usulini yoqing", true);
       data.payments = ps.join(",");
@@ -618,9 +625,9 @@
       const its = Array.from({ length: 1 + Math.floor(rnd() * 2) }, () => { const p = prods[Math.floor(rnd() * prods.length)]; const qty = Math.round(p.min_qty * (1 + rnd() * 12)); const g = p.price * qty; const d = p.wholesale_qty && qty >= p.wholesale_qty ? Math.round(g * p.wholesale_discount / 100) : 0; return { product_id: p.id, name: p.name, unit: p.unit, options: { Qalinlik: p.thickness_options[0] }, qty, unit_price: p.price, discount: d, total: g - d }; });
       const sub = its.reduce((s, x) => s + x.total + x.discount, 0), disc = its.reduce((s, x) => s + x.discount, 0);
       const age = i < 3 ? i * 2 : Math.pow(rnd(), 1.3) * 29 * 24 + 6;
-      orders.push({ id: 1100 - i, status: i < 2 ? "new" : i < 4 ? "production" : sts[Math.floor(rnd() * sts.length)], delivery_type: rnd() > 0.3 ? "delivery" : "pickup", address: "Toshkent, Chilonzor", lat: null, lon: null, payment_method: "cash", payment_label: "💵 Naqd", comment: i === 0 ? "Logotip faylini Telegram'da yuboraman" : null, subtotal: sub, discount: disc, delivery_fee: 0, total: sub - disc, admin_note: null, created_at: new Date(Date.now() - age * 36e5).toISOString(), items: its, user: u });
+      orders.push({ assigned_name: i >= 2 && i % 3 ? ["Ali", "Sardor", "Madina"][i % 3] : null, id: 1100 - i, status: i < 2 ? "new" : i < 4 ? "production" : sts[Math.floor(rnd() * sts.length)], delivery_type: rnd() > 0.3 ? "delivery" : "pickup", address: "Toshkent, Chilonzor", lat: null, lon: null, payment_method: "cash", payment_label: "💵 Naqd", comment: i === 0 ? "Logotip faylini Telegram'da yuboraman" : null, subtotal: sub, discount: disc, delivery_fee: 0, total: sub - disc, admin_note: null, created_at: new Date(Date.now() - age * 36e5).toISOString(), items: its, user: u });
     }
-    const settings = { shop_open: "1", closed_text: "Hozircha buyurtmalar qabul qilinmayapti.", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Ulgurji xaridga chegirma", banner_text: "Hajm qancha katta bo'lsa — narx shuncha arzon", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0", payments: "cash,click,payme,transfer", orders_chat_id: "", welcome_text: "Sifatli plyonka va paketlar — to'g'ridan-to'g'ri ishlab chiqaruvchidan." };
+    const settings = { notify_new_users: "1", remind_minutes: "10", report_time: "19:00", shop_open: "1", closed_text: "Hozircha buyurtmalar qabul qilinmayapti.", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Ulgurji xaridga chegirma", banner_text: "Hajm qancha katta bo'lsa — narx shuncha arzon", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0", payments: "cash,click,payme,transfer", orders_chat_id: "", welcome_text: "Sifatli plyonka va paketlar — to'g'ridan-to'g'ri ishlab chiqaruvchidan." };
     const wait = (v) => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.stringify(v))), 150));
     const ACTIVE = ["new", "production", "ready", "delivering"];
     function counts() { const c = {}; orders.forEach((o) => (c[o.status] = (c[o.status] || 0) + 1)); c.active = ACTIVE.reduce((a, s) => a + (c[s] || 0), 0); return c; }

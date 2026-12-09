@@ -1,33 +1,68 @@
-"""Telegram orqali xabarnomalar: adminga yangi buyurtma, mijozga holat o'zgarishi."""
+"""Telegram xabarnomalar: guruhga buyurtmalar, yangi mijozlar, eslatmalar, kunlik hisobot."""
+import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from html import escape
 
+from aiogram.exceptions import TelegramMigrateToChat, TelegramRetryAfter
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
-
-import asyncio
 
 from . import store
 from .config import BRAND, WEBAPP_URL
 from .db import Session
-from .models import ORDER_STATUSES, PAYMENT_METHODS, STATUS_FLOW, Order
+from .models import ORDER_STATUSES, PAYMENT_METHODS, STATUS_FLOW, Order, User
 
 log = logging.getLogger(__name__)
+TZ = timezone(timedelta(hours=5))
+ACTIVE = ["new", "production", "ready", "delivering"]
 
 
 def money(x: int | float) -> str:
-    return f"{int(round(x)):,}".replace(",", " ") + " so'm"
+    return f"{int(round(x or 0)):,}".replace(",", " ") + " so'm"
 
 
 def qty(x: float) -> str:
     return f"{x:g}"
 
 
+def local(dt: datetime | None) -> datetime | None:
+    if not dt:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(TZ)
+
+
 def get_bot():
     from .bot import bot
 
     return bot
+
+
+async def send(chat_id: int, text: str, **kw):
+    """Xavfsiz yuborish: guruh supergroupga aylansa yangi ID ni avtomatik saqlaydi."""
+    bot = get_bot()
+    if not bot:
+        return None
+    try:
+        return await bot.send_message(chat_id, text, **kw)
+    except TelegramMigrateToChat as e:
+        if store.orders_chat_id() == chat_id:
+            await store.update({"orders_chat_id": str(e.migrate_to_chat_id)})
+            log.info("Guruh ID yangilandi: %s -> %s", chat_id, e.migrate_to_chat_id)
+        return await bot.send_message(e.migrate_to_chat_id, text, **kw)
+    except TelegramRetryAfter as e:
+        await asyncio.sleep(e.retry_after)
+        return await bot.send_message(chat_id, text, **kw)
+
+
+async def to_staff(text: str, **kw):
+    for chat_id in admin_targets():
+        try:
+            msg = await send(chat_id, text, **kw)
+            yield chat_id, msg
+        except Exception as e:  # noqa: BLE001
+            log.warning("Xodimlarga yuborilmadi %s: %s", chat_id, e)
 
 
 async def load_order(order_id: int) -> Order | None:
@@ -38,7 +73,10 @@ async def load_order(order_id: int) -> Order | None:
 
 
 def order_text(o: Order, for_admin: bool) -> str:
-    lines = [f"<b>🧾 Buyurtma #{o.id}</b>", f"Holat: <b>{ORDER_STATUSES.get(o.status, o.status)}</b>", ""]
+    lines = [f"<b>🧾 Buyurtma #{o.id}</b>", f"Holat: <b>{ORDER_STATUSES.get(o.status, o.status)}</b>"]
+    if for_admin and o.assigned_name:
+        lines.append(f"👨‍💼 Mas'ul: <b>{escape(o.assigned_name)}</b>")
+    lines.append("")
     if for_admin and o.user:
         u = o.user
         lines.append(f"👤 {escape(u.full_name or '-')}")
@@ -47,7 +85,7 @@ def order_text(o: Order, for_admin: bool) -> str:
         lines.append(f"📞 {escape(u.phone or '-')}" + (f"  @{escape(u.username)}" if u.username else ""))
         lines.append("")
     for i, it in enumerate(o.items, 1):
-        opts = ", ".join(f"{escape(v)}" for v in (it.options or {}).values())
+        opts = ", ".join(escape(v) for v in (it.options or {}).values())
         lines.append(f"{i}. <b>{escape(it.product_name)}</b>" + (f" ({opts})" if opts else ""))
         line = f"   {qty(it.qty)} {it.unit} × {money(it.unit_price)} = {money(it.total + it.discount)}"
         if it.discount:
@@ -75,12 +113,15 @@ def admin_keyboard(o: Order) -> InlineKeyboardMarkup | None:
     if o.status in ("done", "cancelled"):
         return None
     rows = []
+    if not o.assigned_tg_id:
+        rows.append([InlineKeyboardButton(text="✋ Men oldim", callback_data=f"take:{o.id}")])
     idx = STATUS_FLOW.index(o.status) if o.status in STATUS_FLOW else 0
-    nxt = STATUS_FLOW[idx + 1 :]
+    nxt = STATUS_FLOW[idx + 1:]
     if o.delivery_type == "pickup":
         nxt = [s for s in nxt if s != "delivering"]
-    for st in nxt[:2]:
-        rows.append([InlineKeyboardButton(text=f"➡️ {ORDER_STATUSES[st]}", callback_data=f"st:{o.id}:{st}")])
+    btns = [InlineKeyboardButton(text=f"➡️ {ORDER_STATUSES[st]}", callback_data=f"st:{o.id}:{st}") for st in nxt[:2]]
+    if btns:
+        rows.append(btns)
     rows.append([InlineKeyboardButton(text=ORDER_STATUSES["cancelled"], callback_data=f"st:{o.id}:cancelled")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -90,26 +131,43 @@ def admin_targets() -> list[int]:
     return [chat] if chat else sorted(store.admin_ids())
 
 
+# ---------- Hodisalar ----------
+
 async def new_order(order_id: int):
-    bot = get_bot()
     o = await load_order(order_id)
-    if not bot or not o:
+    if not get_bot() or not o:
         return
-    text = "🔔 <b>YANGI BUYURTMA</b>\n\n" + order_text(o, for_admin=True)
-    for chat_id in admin_targets():
-        try:
-            await bot.send_message(chat_id, text, reply_markup=admin_keyboard(o))
-            if o.lat is not None and o.lon is not None:
-                await bot.send_location(chat_id, o.lat, o.lon)
-        except Exception as e:  # noqa: BLE001
-            log.warning("Adminga yuborilmadi %s: %s", chat_id, e)
+    async with Session() as s:
+        n = await s.scalar(select(func.count(Order.id)).where(Order.user_id == o.user_id, Order.status != "cancelled")) or 0
+    tag = "🆕 Birinchi buyurtma! " if n <= 1 else f"🔁 {n}-buyurtma · "
+    text = f"🔔 <b>YANGI BUYURTMA</b>\n<i>{tag}{local(o.created_at):%d.%m %H:%M}</i>\n\n" + order_text(o, for_admin=True)
+    async for chat_id, _ in to_staff(text, reply_markup=admin_keyboard(o)):
+        if o.lat is not None and o.lon is not None:
+            try:
+                await get_bot().send_location(chat_id, o.lat, o.lon)
+            except Exception:  # noqa: BLE001
+                pass
     try:
-        await bot.send_message(
-            o.user.tg_id,
-            "✅ Buyurtmangiz qabul qilindi! Tez orada operatorimiz siz bilan bog'lanadi.\n\n" + order_text(o, False),
-        )
+        await send(o.user.tg_id, "✅ Buyurtmangiz qabul qilindi! Tez orada operatorimiz siz bilan bog'lanadi.\n\n" + order_text(o, False))
     except Exception as e:  # noqa: BLE001
         log.warning("Mijozga yuborilmadi: %s", e)
+
+
+async def new_user(user: User):
+    if store.get("notify_new_users") != "1":
+        return
+    async with Session() as s:
+        total = await s.scalar(select(func.count(User.id)).where(User.is_registered.is_(True))) or 0
+    lines = ["👤 <b>YANGI MIJOZ</b>", ""]
+    lines.append(f"Ism: <b>{escape(user.full_name or '-')}</b>")
+    lines.append(f"📞 {escape(user.phone or '-')}" + (f"  @{escape(user.username)}" if user.username else ""))
+    if user.client_type == "company":
+        lines.append(f"🏢 {escape(user.company_name or 'Kompaniya')}" + (f" · INN {escape(user.inn)}" if user.inn else ""))
+    else:
+        lines.append("Turi: jismoniy shaxs")
+    lines.append(f"\n<i>Jami mijozlar: {total}</i>")
+    async for _ in to_staff("\n".join(lines)):
+        pass
 
 
 STATUS_MESSAGES = {
@@ -122,53 +180,132 @@ STATUS_MESSAGES = {
 
 
 async def status_changed(order_id: int):
-    bot = get_bot()
     o = await load_order(order_id)
-    if not bot or not o:
+    if not get_bot() or not o:
         return
     msg = STATUS_MESSAGES.get(o.status)
     if o.status == "ready" and o.delivery_type == "pickup":
         msg = "🟢 Buyurtmangiz #{id} tayyor! Sexdan olib ketishingiz mumkin."
+        if store.get("pickup_address"):
+            msg += "\n🏭 " + escape(store.get("pickup_address"))
     if msg:
         try:
-            await bot.send_message(o.user.tg_id, msg.format(id=o.id))
+            await send(o.user.tg_id, msg.format(id=o.id))
         except Exception as e:  # noqa: BLE001
             log.warning("Mijozga holat yuborilmadi: %s", e)
 
 
 async def order_cancelled_by_client(order_id: int):
-    bot = get_bot()
     o = await load_order(order_id)
-    if not bot or not o:
+    if not get_bot() or not o:
         return
-    for chat_id in admin_targets():
-        try:
-            await bot.send_message(chat_id, f"⚠️ Mijoz buyurtma <b>#{o.id}</b> ni bekor qildi.")
-        except Exception as e:  # noqa: BLE001
-            log.warning("Adminga yuborilmadi: %s", e)
+    async for _ in to_staff(f"⚠️ Mijoz <b>{escape(o.user.full_name or '')}</b> buyurtma <b>#{o.id}</b> ni bekor qildi."):
+        pass
 
 
 async def broadcast(tg_ids: list[int], text: str, with_button: bool = True):
-    bot = get_bot()
-    if not bot:
+    if not get_bot():
         return
     kb = None
     if with_button and WEBAPP_URL.startswith("https://"):
         from aiogram.types import WebAppInfo
 
-        kb = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text="🛍 Do'konni ochish", web_app=WebAppInfo(url=WEBAPP_URL))]]
-        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🛍 Do'konni ochish", web_app=WebAppInfo(url=WEBAPP_URL))]])
     ok = 0
     for tg_id in tg_ids:
         try:
-            await bot.send_message(tg_id, f"📢 <b>{BRAND}</b>\n\n{escape(text)}", reply_markup=kb)
+            await send(tg_id, f"📢 <b>{BRAND}</b>\n\n{escape(text)}", reply_markup=kb)
             ok += 1
-        except Exception:  # noqa: BLE001  (botni bloklagan bo'lishi mumkin)
-            pass
-        await asyncio.sleep(0.05)
-    for chat_id in sorted(store.admin_ids()):
-        try:
-            await bot.send_message(chat_id, f"✅ Xabar yuborildi: {ok} / {len(tg_ids)}")
         except Exception:  # noqa: BLE001
             pass
+        await asyncio.sleep(0.05)
+    async for _ in to_staff(f"📢 Xabar yuborildi: <b>{ok}</b> / {len(tg_ids)} mijozga"):
+        pass
+
+
+# ---------- Rejalashtirilgan vazifalar ----------
+
+async def check_reminders():
+    minutes = store.get_int("remind_minutes", 10)
+    if minutes <= 0 or not get_bot():
+        return
+    border = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    async with Session() as s:
+        orders = (
+            await s.scalars(
+                select(Order).where(
+                    Order.status == "new", Order.assigned_tg_id.is_(None), Order.reminded.is_(False), Order.created_at <= border
+                ).options(selectinload(Order.items), selectinload(Order.user)).limit(20)
+            )
+        ).all()
+        for o in orders:
+            o.reminded = True
+        await s.commit()
+    for o in orders:
+        text = (
+            f"⏰ <b>Diqqat!</b> Buyurtma <b>#{o.id}</b> {minutes} daqiqadan beri hech kim tomonidan olinmadi.\n"
+            f"👤 {escape(o.user.full_name or '')} · 📞 {escape(o.user.phone or '')}\n💰 {money(o.total)}"
+        )
+        async for _ in to_staff(text, reply_markup=admin_keyboard(o)):
+            pass
+
+
+async def daily_report(force: bool = False) -> str:
+    now = datetime.now(TZ)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    async with Session() as s:
+        orders = (
+            await s.scalars(
+                select(Order).where(Order.created_at >= start.astimezone(timezone.utc)).options(selectinload(Order.items))
+            )
+        ).all()
+        waiting = (await s.execute(select(Order.status, func.count(Order.id)).where(Order.status.in_(ACTIVE)).group_by(Order.status))).all()
+        new_users = await s.scalar(
+            select(func.count(User.id)).where(User.is_registered.is_(True), User.created_at >= start.astimezone(timezone.utc))
+        ) or 0
+    ok = [o for o in orders if o.status != "cancelled"]
+    total = sum(o.total for o in ok)
+    top: dict[str, list] = {}
+    for o in ok:
+        for it in o.items:
+            t = top.setdefault(it.product_name, [0, it.unit, 0])
+            t[0] += it.qty
+            t[2] += it.total
+    lines = [f"📊 <b>Kunlik hisobot — {now:%d.%m.%Y}</b>", ""]
+    lines.append(f"🧾 Buyurtmalar: <b>{len(ok)}</b>" + (f" (bekor: {len(orders) - len(ok)})" if len(orders) != len(ok) else ""))
+    lines.append(f"💰 Savdo: <b>{money(total)}</b>")
+    if ok:
+        lines.append(f"📈 O'rtacha chek: {money(total / len(ok))}")
+    lines.append(f"👥 Yangi mijozlar: <b>{new_users}</b>")
+    if top:
+        lines.append("\n<b>Top mahsulotlar:</b>")
+        for name, (q, unit, sm) in sorted(top.items(), key=lambda x: -x[1][2])[:3]:
+            lines.append(f"• {escape(name)} — {qty(q)} {unit} ({money(sm)})")
+    w = dict(waiting)
+    if w:
+        lines.append("\n<b>Jarayonda:</b>")
+        for st in ACTIVE:
+            if w.get(st):
+                lines.append(f"{ORDER_STATUSES[st]}: {w[st]}")
+    text = "\n".join(lines)
+    async for _ in to_staff(text):
+        pass
+    return text
+
+
+async def scheduler():
+    """Har daqiqada: eslatmalar va kunlik hisobot vaqtini tekshiradi."""
+    await asyncio.sleep(15)
+    while True:
+        try:
+            await check_reminders()
+            rt = store.get("report_time").strip()
+            now = datetime.now(TZ)
+            if rt and ":" in rt and store.get("last_report_date") != now.date().isoformat():
+                h, m = (int(x) for x in rt.split(":", 1))
+                if (now.hour, now.minute) >= (h, m):
+                    await store.update({"last_report_date": now.date().isoformat()})
+                    await daily_report()
+        except Exception as e:  # noqa: BLE001
+            log.exception("Scheduler xatosi: %s", e)
+        await asyncio.sleep(60)

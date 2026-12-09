@@ -80,6 +80,8 @@ def order_dict(o: Order, with_user: bool = False) -> dict:
     }
     if with_user:
         d["admin_note"] = o.admin_note
+        d["assigned_name"] = o.assigned_name
+        d["taken_at"] = iso(o.taken_at)
         if o.user:
             d["user"] = user_dict(o.user)
     return d
