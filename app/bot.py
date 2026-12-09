@@ -1,6 +1,5 @@
 """Telegram bot: ro'yxatdan o'tish, Mini App'ni ochish, admin boshqaruvi."""
 import logging
-import re
 from datetime import datetime, timezone
 from html import escape
 
@@ -46,9 +45,8 @@ private = F.chat.type == "private"
 class Reg(StatesGroup):
     phone = State()
     name = State()
-    client_type = State()
-    company = State()
-    inn = State()
+    shop_name = State()
+    shop_address = State()
 
 
 # ---------- Klaviaturalar ----------
@@ -74,16 +72,6 @@ phone_kb = ReplyKeyboardMarkup(
     one_time_keyboard=True,
 )
 
-type_kb = InlineKeyboardMarkup(
-    inline_keyboard=[
-        [InlineKeyboardButton(text="Jismoniy shaxs", callback_data="type:person")],
-        [InlineKeyboardButton(text="Yuridik shaxs / tadbirkor", callback_data="type:company")],
-    ]
-)
-
-skip_kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="O'tkazib yuborish", callback_data="inn:skip")]])
-
-
 async def get_or_create_user(tg) -> User:
     async with Session() as s:
         user = await s.scalar(select(User).where(User.tg_id == tg.id))
@@ -98,21 +86,31 @@ async def get_or_create_user(tg) -> User:
 
 async def finish_registration(target: Message, state: FSMContext, user_tg_id: int):
     data = await state.get_data()
+    need_approval = store.get("require_approval") == "1"
     async with Session() as s:
         user = await s.scalar(select(User).where(User.tg_id == user_tg_id))
         user.phone = data.get("phone")
         user.full_name = data.get("full_name")
-        user.client_type = data.get("client_type", "person")
-        user.company_name = data.get("company_name")
-        user.inn = data.get("inn")
+        user.client_type = "shop"
+        user.company_name = data.get("shop_name")
+        user.address = data.get("shop_address")
         user.is_registered = True
+        user.is_approved = not need_approval
         await s.commit()
     await state.clear()
-    await target.answer(
-        "✓ <b>Ro'yxatdan o'tish yakunlandi</b>\nEndi mahsulotni tanlab, shu yerda buyurtma berishingiz mumkin.",
-        reply_markup=shop.main_menu(),
-    )
-    await shop.show_categories(target, state)
+    if need_approval:
+        await target.answer(
+            "✓ <b>Ariza qabul qilindi</b>\n\n"
+            "Menejerimiz do'koningiz ma'lumotlarini tekshirib, tez orada tasdiqlaydi. "
+            "Tasdiqlangach, shu yerda xabar beramiz va buyurtma berishingiz mumkin bo'ladi.",
+            reply_markup=ReplyKeyboardRemove(),
+        )
+    else:
+        await target.answer(
+            "✓ <b>Ro'yxatdan o'tish yakunlandi</b>\nEndi mahsulotni tanlab, shu yerda buyurtma berishingiz mumkin.",
+            reply_markup=shop.main_menu(),
+        )
+        await shop.show_categories(target, state)
     try:
         await notify.new_user(user)
     except Exception as e:  # noqa: BLE001
@@ -120,6 +118,12 @@ async def finish_registration(target: Message, state: FSMContext, user_tg_id: in
 
 
 # ---------- /start va ro'yxatdan o'tish ----------
+
+PENDING_TEXT = (
+    "<b>Hisobingiz tasdiqlanmoqda</b>\n\n"
+    "Menejerimiz do'koningiz ma'lumotlarini tekshiryapti. Tasdiqlangach, shu yerda xabar beramiz."
+)
+
 
 @router.message(CommandStart(), private)
 async def cmd_start(message: Message, state: FSMContext):
@@ -129,14 +133,18 @@ async def cmd_start(message: Message, state: FSMContext):
         if user.is_blocked:
             await message.answer("Kirish cheklangan. Administrator bilan bog'laning.")
             return
+        if not user.is_approved:
+            await message.answer(PENDING_TEXT, reply_markup=ReplyKeyboardRemove())
+            return
         await shop.send_home(message, state, user)
         return
     await state.clear()
     await message.answer(
         "<b>Palma Plast 777</b>\nPolietilen plyonka ishlab chiqaruvchisi\n\n"
-        "Buyurtma berish uchun ro'yxatdan o'ting. Bu bir daqiqa vaqt oladi."
+        "Bot do'kon egalari uchun ulgurji buyurtma qabul qiladi. Mahsulotlar rulonda sotiladi.\n"
+        "Ro'yxatdan o'tish bir daqiqa vaqt oladi."
     )
-    await message.answer("<b>1/3</b> · Telefon raqamingizni yuboring.", reply_markup=phone_kb)
+    await message.answer("<b>1/4</b> · Telefon raqamingizni yuboring.", reply_markup=phone_kb)
     await state.set_state(Reg.phone)
 
 
@@ -149,7 +157,7 @@ async def reg_phone(message: Message, state: FSMContext):
     if not phone.startswith("+"):
         phone = "+" + phone
     await state.update_data(phone=phone)
-    await message.answer("<b>2/3</b> · Ism va familiyangizni kiriting.", reply_markup=ReplyKeyboardRemove())
+    await message.answer("<b>2/4</b> · Ism va familiyangizni kiriting.", reply_markup=ReplyKeyboardRemove())
     await state.set_state(Reg.name)
 
 
@@ -165,48 +173,44 @@ async def reg_name(message: Message, state: FSMContext):
         await message.answer("Ism va familiyani to'liq kiriting. Masalan: Aziz Karimov")
         return
     await state.update_data(full_name=name)
-    await message.answer("<b>3/3</b> · Mijoz turini tanlang.", reply_markup=type_kb)
-    await state.set_state(Reg.client_type)
+    await message.answer(
+        "<b>3/4</b> · Do'koningiz nomini kiriting.\n<i>Masalan: «Baraka» xo'jalik mollari</i>"
+    )
+    await state.set_state(Reg.shop_name)
 
 
-@router.callback_query(Reg.client_type, F.data.startswith("type:"))
-async def reg_type(call: CallbackQuery, state: FSMContext):
-    ctype = call.data.split(":")[1]
-    await state.update_data(client_type=ctype)
-    await call.message.edit_reply_markup(reply_markup=None)
-    await call.answer()
-    if ctype == "company":
-        await call.message.answer("Kompaniya nomini kiriting.")
-        await state.set_state(Reg.company)
-    else:
-        await finish_registration(call.message, state, call.from_user.id)
-
-
-@router.message(Reg.company, F.text)
-async def reg_company(message: Message, state: FSMContext):
+@router.message(Reg.shop_name, F.text)
+async def reg_shop_name(message: Message, state: FSMContext):
     name = message.text.strip()
-    if len(name) < 2 or len(name) > 128:
-        await message.answer("Kompaniya nomini to'liq kiriting.")
+    if len(name) < 2 or len(name) > 128 or name.startswith("/"):
+        await message.answer("Do'kon nomini to'liq kiriting.")
         return
-    await state.update_data(company_name=name)
-    await message.answer("STIR (INN) raqamini kiriting.", reply_markup=skip_kb)
-    await state.set_state(Reg.inn)
+    await state.update_data(shop_name=name)
+    await message.answer(
+        "<b>4/4</b> · Do'kon manzilini kiriting yoki lokatsiyani yuboring.\n"
+        "<i>Masalan: Denov, Dehqon bozori, 12-do'kon</i>",
+        reply_markup=ReplyKeyboardMarkup(
+            keyboard=[[KeyboardButton(text="📍 Lokatsiyani yuborish", request_location=True)]],
+            resize_keyboard=True, one_time_keyboard=True,
+        ),
+    )
+    await state.set_state(Reg.shop_address)
 
 
-@router.callback_query(Reg.inn, F.data == "inn:skip")
-async def reg_inn_skip(call: CallbackQuery, state: FSMContext):
-    await call.message.edit_reply_markup(reply_markup=None)
-    await call.answer()
-    await finish_registration(call.message, state, call.from_user.id)
+@router.message(Reg.shop_address, F.location)
+async def reg_shop_location(message: Message, state: FSMContext):
+    loc = message.location
+    await state.update_data(shop_address=f"Lokatsiya: https://maps.google.com/?q={loc.latitude:.6f},{loc.longitude:.6f}")
+    await finish_registration(message, state, message.from_user.id)
 
 
-@router.message(Reg.inn, F.text)
-async def reg_inn(message: Message, state: FSMContext):
-    inn = re.sub(r"\D", "", message.text)
-    if len(inn) not in (9, 14):
-        await message.answer("STIR 9 xonali raqamdan iborat. Qaytadan kiriting yoki o'tkazib yuboring.", reply_markup=skip_kb)
+@router.message(Reg.shop_address, F.text)
+async def reg_shop_address(message: Message, state: FSMContext):
+    addr = message.text.strip()
+    if len(addr) < 5 or addr.startswith("/"):
+        await message.answer("Manzilni to'liqroq kiriting: shahar yoki tuman, bozor yoki ko'cha.")
         return
-    await state.update_data(inn=inn)
+    await state.update_data(shop_address=addr[:255])
     await finish_registration(message, state, message.from_user.id)
 
 
@@ -262,6 +266,34 @@ async def take_order(call: CallbackQuery):
         await s.commit()
     await refresh_order_message(call, order, f"✋ {escape(call.from_user.full_name)} oldi — {datetime.now(notify.TZ):%H:%M}")
     await call.answer("Buyurtma sizga biriktirildi")
+
+
+@router.callback_query(F.data.startswith("ua:") | F.data.startswith("ur:"))
+async def approve_user(call: CallbackQuery):
+    if not can_manage(call):
+        await call.answer("Faqat xodimlar uchun", show_alert=True)
+        return
+    approve = call.data.startswith("ua:")
+    user_id = int(call.data[3:])
+    async with Session() as s:
+        user = await s.get(User, user_id)
+        if not user:
+            await call.answer("Mijoz topilmadi", show_alert=True)
+            return
+        user.is_approved = approve
+        user.is_blocked = not approve
+        await s.commit()
+    who = escape(call.from_user.full_name)
+    verdict = "✓ Tasdiqlandi" if approve else "✕ Rad etildi"
+    try:
+        await call.message.edit_text(
+            call.message.html_text + f"\n\n<b>{verdict}</b> · {who} · {datetime.now(notify.TZ):%H:%M}",
+            reply_markup=None,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    await notify.user_verdict(user.id, approve)
+    await call.answer(verdict)
 
 
 @router.callback_query(F.data.startswith("st:"))

@@ -90,6 +90,8 @@ async def get_user(
         raise HTTPException(403, "not_registered")
     if user.is_blocked:
         raise HTTPException(403, "blocked")
+    if not user.is_approved:
+        raise HTTPException(403, "pending")
     return user
 
 

@@ -384,7 +384,7 @@ async def delete_category(cat_id: int, _: dict = Depends(get_admin), session: As
 
 @router.get("/customers")
 async def list_customers(
-    q: str | None = None, page: int = 1, limit: int = 30,
+    q: str | None = None, page: int = 1, limit: int = 30, status: str | None = None,
     _: dict = Depends(get_admin), session: AsyncSession = Depends(get_session),
 ):
     limit = max(1, min(limit, 200))
@@ -395,11 +395,17 @@ async def list_customers(
         .where(Order.status != "cancelled").group_by(Order.user_id).subquery()
     )
     base = select(User, agg.c.cnt, agg.c.spent, agg.c.last).outerjoin(agg, agg.c.user_id == User.id).where(User.is_registered.is_(True))
+    if status == "pending":
+        base = base.where(User.is_approved.is_(False), User.is_blocked.is_(False))
     if q:
         base = base.where(or_(User.full_name.ilike(f"%{q}%"), User.phone.ilike(f"%{q}%"), User.company_name.ilike(f"%{q}%")))
     total = await session.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = (await session.execute(base.order_by(User.id.desc()).offset((page - 1) * limit).limit(limit))).all()
+    pending = await session.scalar(
+        select(func.count(User.id)).where(User.is_registered.is_(True), User.is_approved.is_(False), User.is_blocked.is_(False))
+    ) or 0
     return {
+        "pending": pending,
         "items": [
             {**user_dict(u), "orders": cnt or 0, "spent": int(spent or 0), "last_order": iso(last)}
             for u, cnt, spent, last in rows
@@ -409,16 +415,29 @@ async def list_customers(
 
 
 class CustomerPatch(BaseModel):
-    is_blocked: bool
+    is_blocked: bool | None = None
+    is_approved: bool | None = None
 
 
 @router.patch("/customers/{user_id}")
-async def patch_customer(user_id: int, data: CustomerPatch, _: dict = Depends(get_admin), session: AsyncSession = Depends(get_session)):
+async def patch_customer(
+    user_id: int, data: CustomerPatch, background: BackgroundTasks,
+    _: dict = Depends(get_admin), session: AsyncSession = Depends(get_session),
+):
     u = await session.get(User, user_id)
     if not u:
         raise HTTPException(404, "Mijoz topilmadi")
-    u.is_blocked = data.is_blocked
+    verdict = None
+    if data.is_approved is not None and data.is_approved != u.is_approved:
+        u.is_approved = data.is_approved
+        verdict = data.is_approved
+        if data.is_approved:
+            u.is_blocked = False
+    if data.is_blocked is not None:
+        u.is_blocked = data.is_blocked
     await session.commit()
+    if verdict is not None:
+        background.add_task(notify.user_verdict, u.id, verdict)
     return user_dict(u)
 
 

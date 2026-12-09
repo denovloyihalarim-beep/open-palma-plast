@@ -91,7 +91,7 @@
     ["broadcast", "Xabar yuborish", I.send],
     ["settings", "Sozlamalar", I.cog],
   ];
-  const state = { page: "dashboard", newCount: 0, days: 30, orders: { status: "active", q: "", page: 1 }, customers: { q: "", page: 1 }, catalog: null };
+  const state = { page: "dashboard", newCount: 0, days: 30, orders: { status: "active", q: "", page: 1 }, customers: { q: "", page: 1, status: "" }, catalog: null };
 
   function shell() {
     root.innerHTML = `<div class="layout">
@@ -293,7 +293,7 @@
         <dt>Ism</dt><dd>${esc(u.full_name)}</dd>
         <dt>Telefon</dt><dd><a href="tel:${esc(u.phone)}">${esc(u.phone)}</a></dd>
         ${u.username ? `<dt>Telegram</dt><dd><a href="https://t.me/${esc(u.username)}" target="_blank" rel="noopener">@${esc(u.username)}</a></dd>` : ""}
-        ${u.company_name ? `<dt>Kompaniya</dt><dd>${esc(u.company_name)}${u.inn ? ` · INN ${esc(u.inn)}` : ""}</dd>` : ""}
+        ${u.company_name ? `<dt>Do'kon</dt><dd>${esc(u.company_name)}${u.inn ? ` · STIR ${esc(u.inn)}` : ""}</dd>` : ""}
         <dt>Qabul qilish</dt><dd>${o.delivery_type === "pickup" ? "🏭 Sexdan olib ketadi" : "🚚 " + esc(o.address || "Lokatsiya bo'yicha")}${o.lat != null ? ` · <a href="https://maps.google.com/?q=${o.lat},${o.lon}" target="_blank" rel="noopener">Xaritada ochish</a>` : ""}</dd>
         <dt>To'lov</dt><dd>${esc(o.payment_label)}</dd>
         <dt>Sana</dt><dd>${fdate(o.created_at)}</dd>
@@ -494,22 +494,31 @@
   async function Customers() {
     const c = state.customers;
     if (!document.getElementById("clist2")) {
-      page(head("Mijozlar", "Ro'yxatdan o'tgan barcha mijozlar") + `<div style="margin-bottom:14px" class="search">${I.search}<input class="input" id="cq" placeholder="Ism, telefon yoki kompaniya" value="${esc(c.q)}" style="max-width:360px"></div><div class="card" id="clist2">${loading()}</div>`);
+      page(head("Mijozlar", "Do'kon egalari — ulgurji mijozlar") + `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px"><div class="tabs" id="ctabs"></div><div class="search" style="margin-left:auto;width:min(340px,100%)">${I.search}<input class="input" id="cq" placeholder="Ism, telefon yoki do'kon" value="${esc(c.q)}"></div></div><div class="card" id="clist2">${loading()}</div>`);
       let t; document.getElementById("cq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { c.q = e.target.value; c.page = 1; Customers(); }, 300); };
     }
     let r;
-    try { r = await api.get(`/api/admin/customers?q=${encodeURIComponent(c.q)}&page=${c.page}&limit=25`); } catch (e) { return toast(e.message, true); }
+    try { r = await api.get(`/api/admin/customers?q=${encodeURIComponent(c.q)}&page=${c.page}&limit=25&status=${c.status}`); } catch (e) { return toast(e.message, true); }
     if (state.page !== "customers") return;
+    document.getElementById("ctabs").innerHTML = `<button class="tab ${!c.status ? "active" : ""}" data-cs="">Hammasi</button><button class="tab ${c.status === "pending" ? "active" : ""}" data-cs="pending">Tasdiqlash kutilmoqda<span class="n">${r.pending || 0}</span></button>`;
+    document.querySelectorAll("#ctabs [data-cs]").forEach((b) => (b.onclick = () => { c.status = b.dataset.cs; c.page = 1; Customers(); }));
     const pages = Math.max(1, Math.ceil(r.total / r.limit));
-    document.getElementById("clist2").innerHTML = r.items.length ? `<div class="table-wrap"><table class="rtable"><thead><tr><th>Mijoz</th><th>Turi</th><th class="num">Buyurtmalar</th><th class="num">Jami xarid</th><th>Oxirgi</th><th></th></tr></thead><tbody>
+    document.getElementById("clist2").innerHTML = r.items.length ? `<div class="table-wrap"><table class="rtable"><thead><tr><th>Mijoz</th><th>Do'kon</th><th class="num">Buyurtmalar</th><th class="num">Jami xarid</th><th>Oxirgi</th><th></th></tr></thead><tbody>
       ${r.items.map((u) => `<tr>
         <td><div class="strong">${esc(u.full_name)}</div><div class="muted sm"><a href="tel:${esc(u.phone)}">${esc(u.phone)}</a>${u.username ? ` · <a href="https://t.me/${esc(u.username)}" target="_blank" rel="noopener">@${esc(u.username)}</a>` : ""}</div></td>
-        <td class="hide-m sm">${u.client_type === "company" ? `🏢 ${esc(u.company_name || "Kompaniya")}${u.inn ? `<div class="muted">INN ${esc(u.inn)}</div>` : ""}` : "👤 Jismoniy shaxs"}</td>
+        <td class="hide-m sm">${u.company_name ? `<b>${esc(u.company_name)}</b>` : "—"}${u.address ? `<div class="muted">${esc(u.address)}</div>` : ""}</td>
         <td class="num">${u.orders}</td><td class="num strong">${money(u.spent)}</td>
         <td class="hide-m sm muted nowrap">${u.last_order ? ago(u.last_order) : "—"}</td>
-        <td class="num"><button class="btn sm ${u.is_blocked ? "" : "ghost"}" data-block="${u.id}" data-v="${u.is_blocked ? 0 : 1}">${u.is_blocked ? "Blokdan chiqarish" : "Bloklash"}</button></td></tr>`).join("")}</tbody></table></div>
+        <td class="num nowrap">${!u.is_approved && !u.is_blocked
+          ? `<span class="badge st-new" style="margin-right:6px">Kutilmoqda</span><button class="btn sm" data-appr="${u.id}" data-v="1">Tasdiqlash</button> <button class="btn sm danger" data-appr="${u.id}" data-v="0">Rad etish</button>`
+          : `<button class="btn sm ${u.is_blocked ? "" : "ghost"}" data-block="${u.id}" data-v="${u.is_blocked ? 0 : 1}">${u.is_blocked ? "Blokdan chiqarish" : "Bloklash"}</button>`}</td></tr>`).join("")}</tbody></table></div>
       <div class="pager"><span>Jami: ${r.total} ta mijoz</span><div style="display:flex;gap:6px;align-items:center"><button class="btn ghost sm" id="cp" ${c.page <= 1 ? "disabled" : ""}>‹</button><span>${c.page} / ${pages}</span><button class="btn ghost sm" id="cn" ${c.page >= pages ? "disabled" : ""}>›</button></div></div>`
       : `<div class="empty"><div class="e-ico">👥</div>Mijozlar topilmadi</div>`;
+    document.querySelectorAll("[data-appr]").forEach((b) => (b.onclick = async () => {
+      const v = b.dataset.v === "1";
+      if (!v && !window.confirm("Ariza rad etilsinmi? Mijoz buyurtma bera olmaydi.")) return;
+      try { await api.patch(`/api/admin/customers/${b.dataset.appr}`, { is_approved: v, ...(v ? {} : { is_blocked: true }) }); toast(v ? "Tasdiqlandi — mijozga xabar yuborildi" : "Rad etildi"); Customers(); } catch (e) { toast(e.message, true); }
+    }));
     document.querySelectorAll("[data-block]").forEach((b) => (b.onclick = async () => {
       const v = b.dataset.v === "1";
       if (v && !window.confirm("Mijoz bloklansinmi? U buyurtma bera olmaydi.")) return;
@@ -574,6 +583,7 @@
           <div class="card card-pad stack"><div class="card-title" style="margin:0">Bildirishnomalar</div>
             ${f("orders_chat_id", "Buyurtmalar guruhi ID si", "-100...", "Botni guruhga qo'shib, guruhda /guruh yozsangiz avtomatik to'ladi. Bo'sh bo'lsa — adminlarga shaxsan.")}
             <label class="switch"><input type="checkbox" id="s_nu" ${s.notify_new_users === "1" ? "checked" : ""}><i></i>Yangi mijoz ro'yxatdan o'tsa xabar berish</label>
+            <label class="switch"><input type="checkbox" id="s_ra" ${s.require_approval === "1" ? "checked" : ""}><i></i>Yangi do'konlarni tasdiqlash talab qilinsin</label>
             <div class="grid2">
               ${f("remind_minutes", "Eslatma (daqiqa)", "10", "Yangi buyurtmani hech kim olmasa. 0 — o'chiq")}
               ${f("report_time", "Kunlik hisobot vaqti", "19:00", "Bo'sh — o'chiq")}
@@ -590,6 +600,7 @@
       el.querySelectorAll("[data-k]").forEach((i) => (data[i.dataset.k] = i.value));
       data.shop_open = document.getElementById("s_open").checked ? "1" : "0";
       data.notify_new_users = document.getElementById("s_nu").checked ? "1" : "0";
+      data.require_approval = document.getElementById("s_ra").checked ? "1" : "0";
       if (data.report_time && !/^\d{1,2}:\d{2}$/.test(data.report_time.trim())) return toast("Hisobot vaqti 19:00 ko'rinishida bo'lsin", true);
       const ps = [...el.querySelectorAll("[data-pay]")].filter((i) => i.checked).map((i) => i.dataset.pay);
       if (!ps.length) return toast("Kamida bitta to'lov usulini yoqing", true);
@@ -618,10 +629,10 @@
     let pid = 0;
     const CODES = ["01", "03", "04", "05", "06", "07", "08", "09"];
     const C = { 1: ["Oq polietilen plyonka", "Oq", "/assets/plyonka-oq.jpg"], 2: ["Ko'k polietilen plyonka", "Ko'k", "/assets/plyonka-kok.jpg"], 3: ["Qora polietilen plyonka", "Qora", "/assets/plyonka-qora.jpg"] };
-    const P = (c, w, codes, price) => ({ id: ++pid, category_id: c, name: `${C[c][0]} — ${w}`, description: "", image_url: C[c][2], unit: "kg", price, min_qty: 1, code_options: codes, thickness_options: [], width_options: [w], color_options: [C[c][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
-    const prods = [P(1, "150 sm", CODES, 21000), P(1, "2 m", CODES, 21000), P(1, "6 m", CODES, 21500), P(2, "150 sm", CODES, 22000), P(2, "2 m", CODES, 22000), P(2, "6 m", CODES, 22500), P(3, "2 m", ["01", "02", ...CODES.slice(1)], 19000)];
+    const P = (c, w, codes, price) => ({ id: ++pid, category_id: c, name: `${C[c][0]} — ${w}`, description: "", image_url: C[c][2], unit: "rulon", price, min_qty: 1, code_options: codes, thickness_options: [], width_options: [w], color_options: [C[c][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
+    const prods = [P(1, "150 sm", CODES, 420000), P(1, "2 m", CODES, 520000), P(1, "6 m", CODES, 1450000), P(2, "150 sm", CODES, 440000), P(2, "2 m", CODES, 540000), P(2, "6 m", CODES, 1500000), P(3, "2 m", ["01", "02", ...CODES.slice(1)], 480000)];
     const names = [["Aziz Karimov", "Baraka Market"], ["Dilshod Rahimov", "Agro Fayz MChJ"], ["Nodira Yusupova", null], ["Jasur Tosheva", "Tez Savdo"], ["Sardor Aliyev", "Greenhouse Pro"], ["Malika Ergasheva", null], ["Bekzod Nurmatov", "Logistik Plus"]];
-    const users = names.map(([n, c], i) => ({ id: i + 1, tg_id: 1000 + i, username: i % 2 ? null : "user" + i, full_name: n, phone: "+998 9" + (i % 4) + " " + (100 + i * 37) + " " + (10 + i) + " " + (20 + i * 3), client_type: c ? "company" : "person", company_name: c, inn: c ? "30" + (1234567 + i) : null, address: "Toshkent", is_blocked: false, created_at: new Date(Date.now() - i * 5 * 864e5).toISOString() }));
+    const users = names.map(([n, c], i) => ({ id: i + 1, tg_id: 1000 + i, username: i % 2 ? null : "user" + i, full_name: n, phone: "+998 9" + (i % 4) + " " + (100 + i * 37) + " " + (10 + i) + " " + (20 + i * 3), client_type: c ? "company" : "person", company_name: c, inn: c ? "30" + (1234567 + i) : null, address: ["Denov, Dehqon bozori", "Sho'rchi, markaziy bozor", "Termiz, Yubiley bozori"][i % 3], is_blocked: false, is_approved: i < 5, created_at: new Date(Date.now() - i * 5 * 864e5).toISOString() }));
     const sts = ["new", "new", "production", "ready", "delivering", "done", "done", "done", "done", "cancelled"];
     let seed = 7; const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
     const orders = [];
@@ -632,7 +643,7 @@
       const age = i < 3 ? i * 2 : Math.pow(rnd(), 1.3) * 29 * 24 + 6;
       orders.push({ assigned_name: i >= 2 && i % 3 ? ["Ali", "Sardor", "Madina"][i % 3] : null, id: 1100 - i, status: i < 2 ? "new" : i < 4 ? "production" : sts[Math.floor(rnd() * sts.length)], delivery_type: rnd() > 0.3 ? "delivery" : "pickup", address: "Toshkent, Chilonzor", lat: null, lon: null, payment_method: "cash", payment_label: "💵 Naqd", comment: i === 0 ? "Logotip faylini Telegram'da yuboraman" : null, subtotal: sub, discount: disc, delivery_fee: 0, total: sub - disc, admin_note: null, created_at: new Date(Date.now() - age * 36e5).toISOString(), items: its, user: u });
     }
-    const settings = { notify_new_users: "1", remind_minutes: "10", report_time: "19:00", shop_open: "1", closed_text: "Hozircha buyurtmalar qabul qilinmayapti.", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Zavod narxida polietilen plyonka", banner_text: "Oq, ko'k va qora · 150 sm, 2 m, 6 m · ulgurji va chakana", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0", payments: "cash,click,payme,transfer", orders_chat_id: "", welcome_text: "Sifatli plyonka va paketlar — to'g'ridan-to'g'ri ishlab chiqaruvchidan." };
+    const settings = { require_approval: "1", notify_new_users: "1", remind_minutes: "10", report_time: "19:00", shop_open: "1", closed_text: "Hozircha buyurtmalar qabul qilinmayapti.", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Zavod narxida polietilen plyonka", banner_text: "Oq, ko'k va qora · 150 sm, 2 m, 6 m · ulgurji va chakana", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0", payments: "cash,click,payme,transfer", orders_chat_id: "", welcome_text: "Sifatli plyonka va paketlar — to'g'ridan-to'g'ri ishlab chiqaruvchidan." };
     const wait = (v) => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.stringify(v))), 150));
     const ACTIVE = ["new", "production", "ready", "delivering"];
     function counts() { const c = {}; orders.forEach((o) => (c[o.status] = (c[o.status] || 0) + 1)); c.active = ACTIVE.reduce((a, s) => a + (c[s] || 0), 0); return c; }
@@ -666,9 +677,9 @@
       if (p === "/api/admin/categories") { cats.push({ ...body, id: cats.length + 10 }); return wait({}); }
       m = p.match(/^\/api\/admin\/categories\/(\d+)$/);
       if (m) { const i = cats.findIndex((x) => x.id === +m[1]); if (method === "DELETE") { if (prods.some((x) => x.category_id === +m[1])) return Promise.reject(new Error("Kategoriyada mahsulotlar bor")); cats.splice(i, 1); } else Object.assign(cats[i], body); return wait({}); }
-      if (p === "/api/admin/customers") { const s = (q.get("q") || "").toLowerCase(); const list = users.filter((u) => !s || (u.full_name + u.phone).toLowerCase().includes(s)).map((u) => { const os = orders.filter((o) => o.user.id === u.id && o.status !== "cancelled"); return { ...u, orders: os.length, spent: os.reduce((a, o) => a + o.total, 0), last_order: os[0] && os[0].created_at }; }); return wait({ items: list, total: list.length, page: 1, limit: 25 }); }
+      if (p === "/api/admin/customers") { const s = (q.get("q") || "").toLowerCase(); const list = users.filter((u) => !s || (u.full_name + u.phone).toLowerCase().includes(s)).map((u) => { const os = orders.filter((o) => o.user.id === u.id && o.status !== "cancelled"); return { ...u, orders: os.length, spent: os.reduce((a, o) => a + o.total, 0), last_order: os[0] && os[0].created_at }; }); return wait({ items: list.filter((u) => q.get("status") !== "pending" || (!u.is_approved && !u.is_blocked)), total: list.length, page: 1, limit: 25, pending: users.filter((u) => !u.is_approved && !u.is_blocked).length }); }
       m = p.match(/^\/api\/admin\/customers\/(\d+)$/);
-      if (m) { users.find((u) => u.id === +m[1]).is_blocked = body.is_blocked; return wait({}); }
+      if (m) { Object.assign(users.find((u) => u.id === +m[1]), body); return wait({}); }
       if (p === "/api/admin/broadcast") return wait({ queued: 128 });
       if (p === "/api/admin/settings") { if (method === "PUT") Object.assign(settings, body); return wait({ settings, admins: [{ tg_id: 123456789, name: "Bosh admin", username: "openpalma", fixed: false }], payments: { cash: "💵 Naqd", click: "Click", payme: "Payme", transfer: "🏦 Pul o'tkazma" } }); }
       return Promise.reject(new Error("Demo"));

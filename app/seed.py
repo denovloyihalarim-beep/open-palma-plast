@@ -10,7 +10,7 @@ from .models import Category, Product, Setting
 
 log = logging.getLogger("palma")
 
-CATALOG_VERSION = "3"
+CATALOG_VERSION = "4"
 
 COLORS = {
     "oq": {
@@ -81,7 +81,7 @@ async def _create_catalog(s):
             name=c["name"],
             description=c["desc"].format(sizes=", ".join(widths)),
             image_url=c["image"],
-            unit="kg",
+            unit="rulon",
             price=0,
             min_qty=1,
             code_options=[],
@@ -101,6 +101,18 @@ async def seed():
     async with Session() as s:
         row = await s.get(Setting, "catalog_version")
         if row and row.value == CATALOG_VERSION:
+            return
+        if row and row.value == "3":
+            # v3 -> v4: mahsulotlar endi faqat rulonda sotiladi (mahsulotlar o'zgarmaydi)
+            for p in (await s.scalars(select(Product).where(Product.is_active.is_(True)))).all():
+                p.unit = "rulon"
+                p.min_qty = 1
+                if p.wholesale_qty and p.wholesale_qty > 50:
+                    p.wholesale_qty = None
+                    p.wholesale_discount = 0
+            await s.commit()
+            await store.update({"catalog_version": CATALOG_VERSION})
+            log.info("Sotuv birligi rulonga o'tkazildi")
             return
         has_products = await s.scalar(select(func.count(Product.id)))
         if has_products:

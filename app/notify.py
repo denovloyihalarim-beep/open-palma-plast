@@ -80,8 +80,8 @@ def order_text(o: Order, for_admin: bool) -> str:
     if for_admin and o.user:
         u = o.user
         lines.append(f"<b>{escape(u.full_name or '-')}</b>")
-        if u.client_type == "company" and u.company_name:
-            lines.append(f"{escape(u.company_name)}" + (f" · STIR {escape(u.inn)}" if u.inn else ""))
+        if u.company_name:
+            lines.append(f"Do'kon: {escape(u.company_name)}" + (f" · STIR {escape(u.inn)}" if u.inn else ""))
         lines.append(f"{escape(u.phone or '-')}" + (f" · @{escape(u.username)}" if u.username else ""))
         lines.append("")
     for i, it in enumerate(o.items, 1):
@@ -167,16 +167,51 @@ async def new_user(user: User):
         return
     async with Session() as s:
         total = await s.scalar(select(func.count(User.id)).where(User.is_registered.is_(True))) or 0
-    lines = ["👤 <b>Yangi mijoz</b>", ""]
+    pending = not user.is_approved
+    lines = ["👤 <b>Yangi do'kon</b>" + (" · tasdiqlash kutilmoqda" if pending else ""), ""]
     lines.append(f"<b>{escape(user.full_name or '-')}</b>")
     lines.append(f"{escape(user.phone or '-')}" + (f" · @{escape(user.username)}" if user.username else ""))
-    if user.client_type == "company":
-        lines.append(f"{escape(user.company_name or 'Yuridik shaxs')}" + (f" · STIR {escape(user.inn)}" if user.inn else ""))
-    else:
-        lines.append("Jismoniy shaxs")
+    if user.company_name:
+        lines.append(f"Do'kon: {escape(user.company_name)}")
+    if user.address:
+        lines.append(f"Manzil: {escape(user.address)}")
     lines.append(f"\n<i>Jami mijozlar: {total}</i>")
-    async for _ in to_staff("\n".join(lines)):
+    kb = None
+    if pending:
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✓ Tasdiqlash", callback_data=f"ua:{user.id}"),
+            InlineKeyboardButton(text="✕ Rad etish", callback_data=f"ur:{user.id}"),
+        ]])
+    async for _ in to_staff("\n".join(lines), reply_markup=kb):
         pass
+
+
+async def user_verdict(user_id: int, approved: bool):
+    """Mijozga tasdiqlash natijasini yuboradi."""
+    if not get_bot():
+        return
+    async with Session() as s:
+        user = await s.get(User, user_id)
+    if not user:
+        return
+    from .shop import main_menu  # aylanma importdan qochish
+
+    try:
+        if approved:
+            await send(
+                user.tg_id,
+                "✓ <b>Hisobingiz tasdiqlandi</b>\n\nEndi buyurtma berishingiz mumkin. Mahsulotlarni ko'rish uchun "
+                "«Mahsulotlar» tugmasini bosing.",
+                reply_markup=main_menu(),
+            )
+        else:
+            await send(
+                user.tg_id,
+                "Afsuski, arizangiz tasdiqlanmadi. Bot faqat do'kon egalariga ulgurji savdo uchun mo'ljallangan.\n"
+                f"Savollar bo'lsa: {escape(store.get('support_phone'))}",
+            )
+    except Exception as e:  # noqa: BLE001
+        log.warning("Tasdiqlash xabari yuborilmadi: %s", e)
 
 
 STATUS_MESSAGES = {

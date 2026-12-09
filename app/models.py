@@ -44,6 +44,8 @@ class User(Base):
     address: Mapped[str | None] = mapped_column(String(255))
     is_registered: Mapped[bool] = mapped_column(Boolean, default=False)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Faqat tasdiqlangan do'konlar buyurtma bera oladi (mavjud mijozlar avtomatik tasdiqlangan)
+    is_approved: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
     orders: Mapped[list["Order"]] = relationship(back_populates="user")

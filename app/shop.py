@@ -91,6 +91,14 @@ async def ensure_user(target: Message | CallbackQuery) -> User | None:
             await target.answer()
         await msg.answer("Kirish cheklangan. Administrator bilan bog'laning.")
         return None
+    if not user.is_approved:
+        if isinstance(target, CallbackQuery):
+            await target.answer()
+        await msg.answer(
+            "<b>Hisobingiz tasdiqlanmoqda</b>\nMenejerimiz do'koningiz ma'lumotlarini tekshiryapti. "
+            "Tasdiqlangach, shu yerda xabar beramiz."
+        )
+        return None
     return user
 
 
@@ -221,6 +229,8 @@ async def cb_cats(call: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("c:"))
 async def cb_category(call: CallbackQuery, state: FSMContext):
+    if not await ensure_user(call):
+        return
     cat_id = int(call.data[2:])
     async with Session() as s:
         cat = await s.get(Category, cat_id)
@@ -253,6 +263,7 @@ async def cb_category(call: CallbackQuery, state: FSMContext):
 
 def product_caption(p: Product, chosen: dict, prompt: str) -> str:
     lines = [f"<b>{escape(p.name)}</b>", f"Narx: {price_text(p)}"]
+    lines.append(f"Sotuv birligi: {p.unit}")
     if p.min_qty and p.min_qty > 1:
         lines.append(f"Minimal buyurtma: {fq(p.min_qty)} {p.unit}")
     if p.wholesale_qty and p.wholesale_discount:
@@ -389,8 +400,11 @@ async def cb_qty_custom(call: CallbackQuery, state: FSMContext):
     await state.set_state(Shop.qty)
     await call.answer()
     hint = f" (kamida {fq(p.min_qty)})" if p.min_qty else ""
-    unit = "kilogramm" if p.unit == "kg" else p.unit
-    await call.message.answer(f"Miqdorni {unit}da kiriting{hint}.\nMasalan: 350")
+    if p.unit == "rulon":
+        await call.message.answer(f"Nechta rulon kerak? Sonini kiriting{hint}.\nMasalan: 12")
+    else:
+        unit = "kilogramm" if p.unit == "kg" else p.unit
+        await call.message.answer(f"Miqdorni {unit}da kiriting{hint}.\nMasalan: 350")
 
 
 @router.message(Shop.qty, F.text)
@@ -409,6 +423,9 @@ async def on_qty_text(message: Message, state: FSMContext):
         return
     if q <= 0 or q > 1_000_000:
         await message.answer("Miqdor noto'g'ri. Qaytadan kiriting.")
+        return
+    if p.unit in ("rulon", "dona") and q != int(q):
+        await message.answer(f"{p.unit.capitalize()} soni butun bo'lishi kerak. Masalan: 12")
         return
     if p.min_qty and q < p.min_qty:
         await message.answer(f"Minimal miqdor — {fq(p.min_qty)} {p.unit}. Qaytadan kiriting.")

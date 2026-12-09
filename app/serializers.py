@@ -43,6 +43,7 @@ def user_dict(u: User) -> dict:
         "inn": u.inn,
         "address": u.address,
         "is_blocked": u.is_blocked,
+        "is_approved": u.is_approved,
         "created_at": iso(u.created_at),
     }
 

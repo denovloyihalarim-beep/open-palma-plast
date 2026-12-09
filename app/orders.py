@@ -66,6 +66,8 @@ async def place_order(
         qty = float(item["qty"])
         if qty <= 0 or qty > 1_000_000:
             raise OrderError("Miqdor noto'g'ri")
+        if p.unit in ("rulon", "dona") and qty != int(qty):
+            raise OrderError(f"«{p.name}» {p.unit} sonida, butun son bilan buyurtma qilinadi")
         if qty < (p.min_qty or 0):
             raise OrderError(f"«{p.name}» uchun minimal miqdor: {p.min_qty:g} {p.unit}")
         allowed = {label: getattr(p, field) or [] for label, field in OPTION_FIELDS}

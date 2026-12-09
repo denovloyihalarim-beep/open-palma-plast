@@ -691,7 +691,7 @@
       <div class="card" style="margin:0 16px"><div class="pfhead">
         <div class="avatar">${esc(initials)}</div>
         <div><div class="pfname">${esc(u.full_name)}</div><div class="pfsub">${esc(u.phone)}</div>
-        <div class="pfsub">${u.client_type === "company" ? `🏢 ${esc(u.company_name || "Kompaniya")}${u.inn ? ` · INN ${esc(u.inn)}` : ""}` : "👤 Jismoniy shaxs"}</div></div>
+        <div class="pfsub">${u.company_name ? `Do'kon: ${esc(u.company_name)}` : ""}</div></div>
       </div></div>
       <div class="section"><h2 class="section-title">Sozlamalar</h2></div>
       <div class="card menu">
@@ -730,8 +730,8 @@
     const u = state.user;
     openSheet("Ma'lumotlarim", `<div class="form">
       <div class="field"><label>Ism familiya</label><input class="input" id="f_name" value="${esc(u.full_name)}"></div>
-      ${u.client_type === "company" ? `<div class="row2"><div class="field"><label>Kompaniya</label><input class="input" id="f_comp" value="${esc(u.company_name)}"></div><div class="field"><label>INN</label><input class="input" id="f_inn" inputmode="numeric" value="${esc(u.inn)}"></div></div>` : ""}
-      <div class="field"><label>Asosiy manzil</label><textarea class="textarea" id="f_addr">${esc(u.address)}</textarea></div>
+      ${u.company_name ? `<div class="row2"><div class="field"><label>Do'kon nomi</label><input class="input" id="f_comp" value="${esc(u.company_name)}"></div><div class="field"><label>STIR (ixtiyoriy)</label><input class="input" id="f_inn" inputmode="numeric" value="${esc(u.inn)}"></div></div>` : ""}
+      <div class="field"><label>Do'kon manzili</label><textarea class="textarea" id="f_addr">${esc(u.address)}</textarea></div>
       <div class="field"><label>Telefon</label><input class="input" value="${esc(u.phone)}" disabled></div>
       <button class="btn block" id="f_save">Saqlash</button></div>`, () => {
       document.getElementById("f_save").addEventListener("click", async () => {
@@ -927,6 +927,7 @@
       if (e.detail === "not_registered")
         return gate("Avval ro'yxatdan o'ting", "Buyurtma berish uchun botda qisqa ro'yxatdan o'ting — atigi 1 daqiqa.", `<button class="btn block" id="closeapp">Botga qaytish</button>`);
       if (e.detail === "blocked") return gate("Kirish cheklangan", "Iltimos, administrator bilan bog'laning.");
+      if (e.detail === "pending") return gate("Hisobingiz tasdiqlanmoqda", "Menejerimiz do'koningiz ma'lumotlarini tekshiryapti. Tasdiqlangach, botda xabar beramiz.", `<button class="btn block" id="closeapp">Botga qaytish</button>`);
       return gate("Ulanishda xatolik", esc(e.message), `<button class="btn block" onclick="location.reload()">Qayta urinish</button>`);
     }
     render();
@@ -940,7 +941,7 @@
     let pid = 0;
     const CODES = ["01", "03", "04", "05", "06", "07", "08", "09"];
     const C = { 1: ["Oq polietilen plyonka", "Oq", "/assets/plyonka-oq.jpg", "Yorug'likni yaxshi o'tkazadi. Issiqxona, qurilish va qadoqlash uchun."], 2: ["Ko'k polietilen plyonka", "Ko'k", "/assets/plyonka-kok.jpg", "Yomg'ir, qor va changdan himoya. Tom yopish va yuklarni o'rash uchun."], 3: ["Qora polietilen plyonka", "Qora", "/assets/plyonka-qora.jpg", "Yorug'lik o'tkazmaydi. Mulcha va gidroizolyatsiya uchun."] };
-    const P = (cat, w, codes) => ({ id: ++pid, category_id: cat, name: `${C[cat][0]} — ${w}`, description: C[cat][3], image_url: C[cat][2], unit: "kg", price: 0, min_qty: 1, code_options: codes, thickness_options: [], width_options: [w], color_options: [C[cat][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
+    const P = (cat, w, codes) => ({ id: ++pid, category_id: cat, name: `${C[cat][0]} — ${w}`, description: C[cat][3], image_url: C[cat][2], unit: "rulon", price: 0, min_qty: 1, code_options: codes, thickness_options: [], width_options: [w], color_options: [C[cat][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
     const prods = [P(1, "150 sm", CODES), P(1, "2 m", CODES), P(1, "6 m", CODES), P(2, "150 sm", CODES), P(2, "2 m", CODES), P(2, "6 m", CODES), P(3, "2 m", ["01", "02", ...CODES.slice(1)])];
     const LABELS = { new: "🟡 Qabul qilindi", production: "🔵 Ishlab chiqarilmoqda", ready: "🟢 Tayyor", delivering: "🚚 Yo'lda", done: "✅ Yetkazildi", cancelled: "❌ Bekor qilindi" };
     const PAYS = { cash: "💵 Naqd", click: "Click", payme: "Payme", transfer: "🏦 Pul o'tkazma" };
