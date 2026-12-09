@@ -18,6 +18,8 @@ def product_dict(p: Product) -> dict:
         "image_url": p.image_url,
         "unit": p.unit,
         "price": p.price,
+        "variant_prices": p.variant_prices or {},
+        "price_from": min_price(p),
         "min_qty": p.min_qty,
         "thickness_options": p.thickness_options or [],
         "width_options": p.width_options or [],
@@ -89,9 +91,33 @@ def order_dict(o: Order, with_user: bool = False) -> dict:
     return d
 
 
-def calc_line(p: Product, qty: float) -> tuple[int, int, int]:
+def variant_key(options: dict | None) -> str:
+    o = options or {}
+    return f"{o.get('Eni', '')}|{o.get('Qalinlik', '')}"
+
+
+def unit_price(p: Product, options: dict | None = None) -> int:
+    """Tanlangan razmer va qalinlik narxi; topilmasa — umumiy narx (0 — kelishiladi)."""
+    vp = p.variant_prices or {}
+    if options is not None and vp:
+        v = vp.get(variant_key(options))
+        if v:
+            return int(v)
+    return int(p.price or 0)
+
+
+def min_price(p: Product) -> int:
+    vals = [int(v) for v in (p.variant_prices or {}).values() if v] + ([int(p.price)] if p.price else [])
+    return min(vals) if vals else 0
+
+
+def has_variant_prices(p: Product) -> bool:
+    return any((p.variant_prices or {}).values())
+
+
+def calc_line(p: Product, qty: float, options: dict | None = None) -> tuple[int, int, int]:
     """(oddiy summa, chegirma, jami)."""
-    gross = round(p.price * qty)
+    gross = round(unit_price(p, options) * qty)
     discount = 0
     if p.wholesale_qty and p.wholesale_discount and qty >= p.wholesale_qty:
         discount = round(gross * p.wholesale_discount / 100)

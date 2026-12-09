@@ -74,8 +74,17 @@
     toastTimer = setTimeout(() => (el.className = "toast"), 2600);
   }
 
-  function lineCalc(p, qty) {
-    const gross = Math.round(p.price * qty);
+  function unitPrice(p, opts) {
+    const vp = p.variant_prices || {};
+    if (opts && Object.keys(vp).length) {
+      const v = vp[`${opts.Eni || ""}|${opts.Qalinlik || ""}`];
+      if (v) return v;
+    }
+    return p.price || 0;
+  }
+  const minPrice = (p) => { const vals = Object.values(p.variant_prices || {}).filter(Boolean).concat(p.price ? [p.price] : []); return vals.length ? Math.min(...vals) : 0; };
+  function lineCalc(p, qty, opts) {
+    const gross = Math.round(unitPrice(p, opts) * qty);
     let disc = 0;
     if (p.wholesale_qty && p.wholesale_discount && qty >= p.wholesale_qty) disc = Math.round((gross * p.wholesale_discount) / 100);
     return { gross, disc, total: gross - disc };
@@ -133,7 +142,13 @@
   };
 
   const optList = (o) => ["Eni", "Qalinlik", "Kod", "Rang"].filter((k) => o && o[k]).map((k) => (k === "Kod" ? `kod ${o[k]}` : k === "Qalinlik" ? `qalinlik ${o[k]}` : o[k]));
-  const priceHtml = (p, per = "/") => p.price ? `${money(p.price)} <small>${per} ${esc(p.unit)}</small>` : `<span class="neg">Narx kelishiladi</span>`;
+  const priceHtml = (p, per = "/", opts) => {
+    const hasVar = Object.values(p.variant_prices || {}).some(Boolean);
+    const up = opts ? unitPrice(p, opts) : hasVar ? 0 : p.price;
+    if (up) return `${money(up)} <small>${per} ${esc(p.unit)}</small>`;
+    const mp = minPrice(p);
+    return mp ? `${money(mp)} <small>dan ${per} ${esc(p.unit)}</small>` : `<span class="neg">Narx kelishiladi</span>`;
+  };
   const totalText = (t) => (t.total ? money(t.total) + (t.neg ? " + kelishiladi" : "") : t.neg ? "Kelishiladi" : money(0));
   const S = (k, d = "") => (state.config && state.config.settings && state.config.settings[k] != null ? state.config.settings[k] : d);
   const saveCart = () => { store.set("cart", state.cart); renderTabbar(); };
@@ -145,8 +160,8 @@
     state.cart.forEach((it) => {
       const p = productById(it.product_id);
       if (!p) return;
-      if (!p.price) neg = true;
-      const l = lineCalc(p, it.qty);
+      const l = lineCalc(p, it.qty, it.options);
+      if (!l.total) neg = true;
       gross += l.gross; disc += l.disc;
     });
     return { gross, disc, total: gross - disc, neg };
@@ -320,7 +335,7 @@
       <div class="detail-img">${productArt(p)}</div>
       <div class="detail">
         <h1>${esc(p.name)}</h1>
-        <div class="price-big">${priceHtml(p, "/ 1")}</div>
+        <div class="price-big" id="pbig">${priceHtml(p, "/ 1", draft.options)}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
         ${OPT_KEYS.map(([k, f]) => (p[f] || []).length ? `
           <div class="opt-label">${{ Eni: "Razmer" }[k] || k}</div>
@@ -344,8 +359,9 @@
     const qtyEl = document.getElementById("qty");
     const step = p.unit === "kg" ? (p.min_qty >= 50 ? 10 : 5) : 1;
     const update = () => {
-      const l = lineCalc(p, draft.qty || 0);
-      document.getElementById("psum").innerHTML = p.price
+      const l = lineCalc(p, draft.qty || 0, draft.options);
+      document.getElementById("pbig").innerHTML = priceHtml(p, "/ 1", draft.options);
+      document.getElementById("psum").innerHTML = l.total
         ? `<small>Jami${l.disc ? ` <s>${money(l.gross)}</s>` : ""}</small><b>${money(l.total)}</b>`
         : `<small>Narx</small><b>Kelishiladi</b>`;
       const ws = document.getElementById("ws");
@@ -372,6 +388,7 @@
         haptic();
         draft.options[b.dataset.opt] = b.dataset.val;
         document.querySelectorAll(`[data-opt="${CSS.escape(b.dataset.opt)}"]`).forEach((x) => x.classList.toggle("active", x === b));
+        update();
       })
     );
     document.getElementById("add").addEventListener("click", () => {
@@ -403,20 +420,20 @@
       <div class="list">
         ${state.cart.map((it, i) => {
           const p = productById(it.product_id);
-          const l = lineCalc(p, it.qty);
+          const l = lineCalc(p, it.qty, it.options);
           const opts = optList(it.options).join(" · ");
           return `<div class="card citem">
             <div class="cthumb">${productArt(p)}</div>
             <div class="cinfo">
               <div class="cname">${esc(p.name)}</div>
               ${opts ? `<div class="copts">${esc(opts)}</div>` : ""}
-              <div class="copts">${p.price ? `${money(p.price)} / ${esc(p.unit)}` : "Narx kelishiladi"}${l.disc ? ` · <span style="color:var(--brand-600);font-weight:600">−${p.wholesale_discount}%</span>` : ""}</div>
+              <div class="copts">${unitPrice(p, it.options) ? `${money(unitPrice(p, it.options))} / ${esc(p.unit)}` : "Narx kelishiladi"}${l.disc ? ` · <span style="color:var(--brand-600);font-weight:600">−${p.wholesale_discount}%</span>` : ""}</div>
               <div class="crow">
                 <div class="stepper sm"><button data-cstep="${i}" data-d="-1">−</button><input data-cqty="${i}" type="number" inputmode="decimal" value="${num(it.qty)}"><button data-cstep="${i}" data-d="1">+</button></div>
                 <span class="unit" style="font-size:13px">${esc(p.unit)}</span>
                 <button class="icon-btn" data-del="${i}" aria-label="O'chirish">${I.trash}</button>
               </div>
-              <div class="ctotal">${p.price ? money(l.total) : '<span class="neg">Operator aytadi</span>'}</div>
+              <div class="ctotal">${l.total ? money(l.total) : '<span class="neg">Operator aytadi</span>'}</div>
             </div>
           </div>`;
         }).join("")}
@@ -941,19 +958,22 @@
     let pid = 0;
     const CODES = ["01", "03", "04", "05", "06", "07", "08", "09"];
     const C = { 1: ["Oq polietilen plyonka", "Oq", "/assets/plyonka-oq.jpg", "Yorug'likni yaxshi o'tkazadi. Issiqxona, qurilish va qadoqlash uchun."], 2: ["Ko'k polietilen plyonka", "Ko'k", "/assets/plyonka-kok.jpg", "Yomg'ir, qor va changdan himoya. Tom yopish va yuklarni o'rash uchun."], 3: ["Qora polietilen plyonka", "Qora", "/assets/plyonka-qora.jpg", "Yorug'lik o'tkazmaydi. Mulcha va gidroizolyatsiya uchun."] };
-    const P = (cat, w, codes) => ({ id: ++pid, category_id: cat, name: `${C[cat][0]} — ${w}`, description: C[cat][3], image_url: C[cat][2], unit: "rulon", price: 0, min_qty: 1, code_options: codes, thickness_options: cat === 3 ? ["01","02","03","04","05","06","07","08","09"] : ["01","03","04","05","06","07","08","09"], width_options: [w], color_options: [C[cat][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
-    const prods = [P(1, "150 sm", CODES), P(1, "2 m", CODES), P(1, "6 m", CODES), P(2, "150 sm", CODES), P(2, "2 m", CODES), P(2, "6 m", CODES), P(3, "2 m", ["01", "02", ...CODES.slice(1)])];
+    const TH = ["01", "03", "04", "05", "06", "07", "08", "09"];
+    const P = (cat, sizes, th, base) => ({ id: ++pid, category_id: cat, name: C[cat][0], description: C[cat][3], image_url: C[cat][2], unit: "rulon", price: 0,
+      variant_prices: Object.fromEntries(sizes.flatMap((w, si) => th.map((t, ti) => [`${w}|${t}`, base + si * 180000 + ti * 35000]))),
+      min_qty: 1, code_options: [], thickness_options: th, width_options: sizes, color_options: [C[cat][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: true, is_active: true, sort: pid });
+    const prods = [P(1, ["150 sm", "2 m", "6 m"], TH, 380000), P(2, ["150 sm", "2 m", "6 m"], TH, 400000), P(3, ["2 m"], ["01", "02", ...TH.slice(1)], 420000)];
     const LABELS = { new: "🟡 Qabul qilindi", production: "🔵 Ishlab chiqarilmoqda", ready: "🟢 Tayyor", delivering: "🚚 Yo'lda", done: "✅ Yetkazildi", cancelled: "❌ Bekor qilindi" };
     const PAYS = { cash: "💵 Naqd", click: "Click", payme: "Payme", transfer: "🏦 Pul o'tkazma" };
     const me = { id: 1, tg_id: 1, full_name: "Aziz Karimov", phone: "+998 90 123 45 67", client_type: "company", company_name: "Baraka Market", inn: "301234567", address: "Toshkent, Chilonzor 9-kvartal" };
     const mk = (id, status, items, ago, extra = {}) => {
-      const its = items.map(([pidx, qty, opts]) => { const p = prods[pidx]; const l = lineCalc(p, qty); return { product_id: p.id, name: p.name, unit: p.unit, options: opts, qty, unit_price: p.price, discount: l.disc, total: l.total }; });
+      const its = items.map(([pidx, qty, opts]) => { const p = prods[pidx]; const l = lineCalc(p, qty, opts); return { product_id: p.id, name: p.name, unit: p.unit, options: opts, qty, unit_price: unitPrice(p, opts), discount: l.disc, total: l.total }; });
       const sub = its.reduce((s, i) => s + i.total + i.discount, 0), disc = its.reduce((s, i) => s + i.discount, 0);
       return { id, status, status_label: LABELS[status], delivery_type: "delivery", address: me.address, lat: null, lon: null, payment_method: "cash", payment_label: PAYS.cash, comment: null, subtotal: sub, discount: disc, total: sub - disc, created_at: new Date(Date.now() - ago * 3600e3).toISOString(), items: its, user: me, ...extra };
     };
     let orders = [
-      mk(1042, "production", [[1, 150, { Kod: "05", Eni: "2 m", Rang: "Oq" }], [4, 80, { Kod: "07", Eni: "2 m", Rang: "Ko'k" }]], 5),
-      mk(1031, "done", [[6, 320, { Kod: "03", Eni: "2 m", Rang: "Qora" }]], 96, { payment_method: "transfer", payment_label: PAYS.transfer }),
+      mk(1042, "production", [[0, 12, { Eni: "2 m", Qalinlik: "05", Rang: "Oq" }], [1, 8, { Eni: "6 m", Qalinlik: "07", Rang: "Ko'k" }]], 5),
+      mk(1031, "done", [[2, 20, { Eni: "2 m", Qalinlik: "03", Rang: "Qora" }]], 96, { payment_method: "transfer", payment_label: PAYS.transfer }),
     ];
     let nextId = 1043;
     const wait = (v) => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.stringify(v))), 180));
@@ -968,7 +988,7 @@
       if (p === "/api/orders" && method === "GET") return wait(orders.filter((o) => o.user === me));
       if (p === "/api/orders" && method === "POST") {
         const o = mk(nextId++, "new", [], 0, { delivery_type: body.delivery_type, address: body.address, lat: body.lat, lon: body.lon, payment_method: body.payment_method, payment_label: PAYS[body.payment_method], comment: body.comment || null });
-        body.items.forEach((it) => { const pr = prods.find((x) => x.id === it.product_id); const l = lineCalc(pr, it.qty); o.items.push({ product_id: pr.id, name: pr.name, unit: pr.unit, options: it.options, qty: it.qty, unit_price: pr.price, discount: l.disc, total: l.total }); o.subtotal += l.gross; o.discount += l.disc; });
+        body.items.forEach((it) => { const pr = prods.find((x) => x.id === it.product_id); const l = lineCalc(pr, it.qty, it.options); o.items.push({ product_id: pr.id, name: pr.name, unit: pr.unit, options: it.options, qty: it.qty, unit_price: unitPrice(pr, it.options), discount: l.disc, total: l.total }); o.subtotal += l.gross; o.discount += l.disc; });
         o.total = o.subtotal - o.discount;
         orders.unshift(o);
         return wait(o);

@@ -351,7 +351,7 @@
         ${P.map((p) => { const c = cats.find((x) => x.id === p.category_id); return `<tr class="click" data-pid="${p.id}">
           <td class="full"><div class="pcell">${thumb(p, c)}<div><div class="strong">${esc(p.name)} ${p.is_popular ? "🔥" : ""}</div><div class="muted sm">${[...(p.code_options || []).length ? [`${p.code_options.length} kod`] : [], ...p.thickness_options, ...p.width_options, ...p.color_options].slice(0, 4).map(esc).join(" · ")}</div></div></div></td>
           <td class="hide-m">${c ? esc(c.icon + " " + c.name) : "—"}</td>
-          <td class="num strong">${p.price ? `${money(p.price)}<span class="muted sm"> / ${esc(p.unit)}</span>` : `<span class="muted">Kelishiladi</span>`}</td>
+          <td class="num strong">${(() => { const vs = Object.values(p.variant_prices || {}).filter(Boolean); const mn = vs.length ? Math.min(...vs) : p.price; return mn ? `${vs.length ? "" : ""}${money(mn)}${vs.length ? '<span class="muted sm"> dan</span>' : ""}<span class="muted sm"> / ${esc(p.unit)}</span>${vs.length ? `<div class="muted sm">${vs.length} ta narx</div>` : ""}` : `<span class="muted">Kelishiladi</span>`; })()}</td>
           <td class="num hide-m">${num(p.min_qty)} ${esc(p.unit)}</td>
           <td class="hide-m sm">${p.wholesale_discount && p.wholesale_qty ? `−${p.wholesale_discount}% · ${num(p.wholesale_qty)}+ ${esc(p.unit)}` : "—"}</td>
           <td>${p.is_active ? `<span class="badge on">Sotuvda</span>` : `<span class="badge off">Yashirin</span>`}</td></tr>`; }).join("")}</tbody></table></div>`
@@ -362,9 +362,10 @@
     draw();
   }
 
-  function tagInput(el, values) {
+  function tagInput(el, values, onChange) {
     const vals = [...values];
     const render = () => {
+      if (onChange) setTimeout(() => onChange([...vals]), 0);
       el.innerHTML = vals.map((v, i) => `<span>${esc(v)}<button type="button" data-rm="${i}" aria-label="O'chirish">×</button></span>`).join("") + `<input placeholder="${vals.length ? "" : "Yozing va Enter bosing"}">`;
       const inp = el.querySelector("input");
       const add = () => { inp.value.split(",").map((x) => x.trim()).filter(Boolean).forEach((x) => { if (!vals.includes(x)) vals.push(x); }); render(); el.querySelector("input").focus(); };
@@ -420,6 +421,12 @@
         <div class="field"><label>O'lcham / eni</label><div class="tags" id="t_w"></div></div>
         <div class="field"><label>Rang</label><div class="tags" id="t_c"></div></div>
       </div>
+      <div class="card card-pad stack">
+        <div class="card-title" style="margin:0">Narxlar jadvali <small>1 ${esc(p.unit || "rulon")} narxi, so'm</small></div>
+        <p class="muted sm" style="margin:0">Razmer va qalinlik bo'yicha narx. Bo'sh katak — yuqoridagi umumiy narx ishlatiladi (0 bo'lsa «kelishiladi»).</p>
+        <div class="table-wrap" id="pgrid"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input class="input" id="fillv" type="number" min="0" placeholder="Hammasiga bir xil narx" style="max-width:220px"><button class="btn ghost sm" type="button" id="fillb">Barchasiga qo'yish</button></div>
+      </div>
       <div class="card card-pad stack"><div class="card-title" style="margin:0">Ulgurji chegirma</div>
         <div class="grid2">
           <div class="field"><label>Shu miqdordan boshlab</label><input class="input" id="f_wq" type="number" min="0" step="any" value="${esc(p.wholesale_qty ?? "")}" placeholder="Masalan: 100"></div>
@@ -433,8 +440,20 @@
       </div>`;
     const foot = `${isNew ? "" : `<button class="btn danger" id="pdel">${I.trash}</button>`}<button class="btn ghost" data-x style="margin-left:auto">Bekor</button><button class="btn" id="psave">Saqlash</button>`;
     openDrawer(isNew ? "Yangi mahsulot" : "Mahsulotni tahrirlash", body, foot, (d) => {
+      const prices = { ...(p.variant_prices || {}) };
+      let sizes = [...(p.width_options || [])], thicks = [...(p.thickness_options || [])];
+      const grid = d.querySelector("#pgrid");
+      const readGrid = () => grid.querySelectorAll("[data-vk]").forEach((i) => { const v = parseInt(i.value, 10); if (v > 0) prices[i.dataset.vk] = v; else delete prices[i.dataset.vk]; });
+      const drawGrid = () => {
+        readGrid();
+        const rs = sizes.length ? sizes : [""], cs = thicks.length ? thicks : [""];
+        if (!sizes.length && !thicks.length) { grid.innerHTML = `<p class="muted sm">Avval razmer yoki qalinlik qo'shing.</p>`; return; }
+        grid.innerHTML = `<table style="min-width:${120 + cs.length * 110}px"><thead><tr><th>Razmer \\ Qalinlik</th>${cs.map((c) => `<th class="num">${esc(c || "—")}</th>`).join("")}</tr></thead><tbody>${rs.map((r) => `<tr><td class="strong nowrap">${esc(r || "—")}</td>${cs.map((c) => { const k = `${r}|${c}`; return `<td><input class="input" style="height:36px;min-width:96px;text-align:right" type="number" min="0" step="1000" data-vk="${esc(k)}" value="${prices[k] || ""}" placeholder="${p.price || ""}"></td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+      };
       const cd = tagInput(d.querySelector("#t_code"), p.code_options || []);
-      const th = tagInput(d.querySelector("#t_th"), p.thickness_options), wd = tagInput(d.querySelector("#t_w"), p.width_options), co = tagInput(d.querySelector("#t_c"), p.color_options);
+      const th = tagInput(d.querySelector("#t_th"), p.thickness_options, (v) => { thicks = v; drawGrid(); }), wd = tagInput(d.querySelector("#t_w"), p.width_options, (v) => { sizes = v; drawGrid(); }), co = tagInput(d.querySelector("#t_c"), p.color_options);
+      drawGrid();
+      d.querySelector("#fillb").onclick = () => { const v = parseInt(d.querySelector("#fillv").value, 10); if (!(v > 0)) return toast("Narxni kiriting", true); grid.querySelectorAll("[data-vk]").forEach((i) => (i.value = v)); };
       d.querySelector("#file").onchange = async (e) => {
         const f = e.target.files[0]; if (!f) return;
         const prev = d.querySelector("#prev"); prev.innerHTML = `<div class="spin" style="margin:0"></div>`;
@@ -445,7 +464,7 @@
       d.querySelector("#psave").onclick = async () => {
         const v = (id) => d.querySelector(id).value.trim();
         const body = { category_id: +v("#f_cat"), name: v("#f_name"), description: v("#f_desc"), image_url: image || null, unit: v("#f_unit"),
-          price: parseInt(v("#f_price"), 10), min_qty: parseFloat(v("#f_min")) || 0, code_options: cd(), thickness_options: th(), width_options: wd(), color_options: co(),
+          price: parseInt(v("#f_price"), 10), min_qty: parseFloat(v("#f_min")) || 0, code_options: cd(), thickness_options: th(), variant_prices: (readGrid(), Object.fromEntries(Object.entries(prices).filter(([k]) => { const [r, c] = k.split("|"); return (!r || wd().includes(r)) && (!c || th().includes(c)); }))), width_options: wd(), color_options: co(),
           wholesale_qty: v("#f_wq") ? parseFloat(v("#f_wq")) : null, wholesale_discount: parseInt(v("#f_wd"), 10) || 0,
           is_active: d.querySelector("#f_act").checked, is_popular: d.querySelector("#f_pop").checked, sort: parseInt(v("#f_sort"), 10) || 0 };
         if (body.name.length < 2) return toast("Mahsulot nomini kiriting", true);
@@ -629,7 +648,7 @@
     let pid = 0;
     const CODES = ["01", "03", "04", "05", "06", "07", "08", "09"];
     const C = { 1: ["Oq polietilen plyonka", "Oq", "/assets/plyonka-oq.jpg"], 2: ["Ko'k polietilen plyonka", "Ko'k", "/assets/plyonka-kok.jpg"], 3: ["Qora polietilen plyonka", "Qora", "/assets/plyonka-qora.jpg"] };
-    const P = (c, w, codes, price) => ({ id: ++pid, category_id: c, name: `${C[c][0]} — ${w}`, description: "", image_url: C[c][2], unit: "rulon", price, min_qty: 1, code_options: codes, thickness_options: [], width_options: [w], color_options: [C[c][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
+    const P = (c, w, codes, price) => ({ id: ++pid, category_id: c, name: `${C[c][0]} — ${w}`, description: "", image_url: C[c][2], unit: "rulon", price: 0, variant_prices: Object.fromEntries(["01", "03", "04", "05"].map((t, i) => [`${w}|${t}`, price + i * 40000])), min_qty: 1, code_options: [], thickness_options: codes, width_options: [w], color_options: [C[c][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
     const prods = [P(1, "150 sm", CODES, 420000), P(1, "2 m", CODES, 520000), P(1, "6 m", CODES, 1450000), P(2, "150 sm", CODES, 440000), P(2, "2 m", CODES, 540000), P(2, "6 m", CODES, 1500000), P(3, "2 m", ["01", "02", ...CODES.slice(1)], 480000)];
     const names = [["Aziz Karimov", "Baraka Market"], ["Dilshod Rahimov", "Agro Fayz MChJ"], ["Nodira Yusupova", null], ["Jasur Tosheva", "Tez Savdo"], ["Sardor Aliyev", "Greenhouse Pro"], ["Malika Ergasheva", null], ["Bekzod Nurmatov", "Logistik Plus"]];
     const users = names.map(([n, c], i) => ({ id: i + 1, tg_id: 1000 + i, username: i % 2 ? null : "user" + i, full_name: n, phone: "+998 9" + (i % 4) + " " + (100 + i * 37) + " " + (10 + i) + " " + (20 + i * 3), client_type: c ? "company" : "person", company_name: c, inn: c ? "30" + (1234567 + i) : null, address: ["Denov, Dehqon bozori", "Sho'rchi, markaziy bozor", "Termiz, Yubiley bozori"][i % 3], is_blocked: false, is_approved: i < 5, created_at: new Date(Date.now() - i * 5 * 864e5).toISOString() }));

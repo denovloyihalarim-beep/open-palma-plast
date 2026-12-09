@@ -23,7 +23,7 @@ from .config import WEBAPP_OPEN_URL, WEBAPP_URL
 from .db import Session
 from .models import ORDER_STATUSES, PAYMENT_METHODS, Category, Order, Product, User
 from .orders import OPTION_FIELDS, OrderError, enabled_payments, place_order
-from .serializers import calc_line
+from .serializers import calc_line, has_variant_prices, min_price, unit_price
 
 log = logging.getLogger(__name__)
 
@@ -128,8 +128,17 @@ def opt_text(options: dict, skip_color: bool = False) -> str:
     )
 
 
-def price_text(p: Product) -> str:
-    return f"{money(p.price)} / {p.unit}" if p.price else "operator bilan kelishiladi"
+def price_text(p: Product, options: dict | None = None) -> str:
+    """Variant tanlangan bo'lsa — aniq narx, aks holda «... dan»."""
+    if options is not None and has_variant_prices(p):
+        steps_done = all(options.get(label) for label, _ in option_steps(p))
+        if steps_done:
+            up = unit_price(p, options)
+            return f"<b>{money(up)}</b> / {p.unit}" if up else "operator bilan kelishiladi"
+    if has_variant_prices(p):
+        mp = min_price(p)
+        return f"{money(mp)} dan / {p.unit} (razmer va qalinlikka qarab)"
+    return f"<b>{money(p.price)}</b> / {p.unit}" if p.price else "operator bilan kelishiladi"
 
 
 def option_steps(p: Product) -> list[tuple[str, list[str]]]:
@@ -255,7 +264,7 @@ async def cb_category(call: CallbackQuery, state: FSMContext):
         await call.answer()
         await next_step(call, state, p, {"pid": p.id, "opts": fixed_options(p), "step": 0}, first=True)
         return
-    rows = [[(f"{p.name}" + ("" if not p.price else f" · {money(p.price)}"), f"p:{p.id}")] for p in prods]
+    rows = [[(f"{p.name}" + ("" if not min_price(p) else f" · {money(min_price(p))} dan"), f"p:{p.id}")] for p in prods]
     rows.append([("← Orqaga", "cats")])
     text = f"<b>{escape(cat.name)}</b>\nMahsulotni tanlang."
     if call.message.photo:
@@ -269,7 +278,7 @@ async def cb_category(call: CallbackQuery, state: FSMContext):
 # ---------- Mahsulot va variantlar ----------
 
 def product_caption(p: Product, chosen: dict, prompt: str) -> str:
-    lines = [f"<b>{escape(p.name)}</b>", f"Narx: {price_text(p)}"]
+    lines = [f"<b>{escape(p.name)}</b>", f"Narx: {price_text(p, chosen)}"]
     lines.append(f"Sotuv birligi: {p.unit}")
     if p.min_qty and p.min_qty > 1:
         lines.append(f"Minimal buyurtma: {fq(p.min_qty)} {p.unit}")
@@ -372,11 +381,11 @@ async def add_to_cart(state: FSMContext, p: Product, opts: dict, q: float) -> li
 
 
 def added_text(p: Product, opts: dict, q: float, cart: list) -> tuple[str, InlineKeyboardMarkup]:
-    _, _, total = calc_line(p, q)
+    _, _, total = calc_line(p, q, opts)
     details = " · ".join(x for x in [opt_text(opts, skip_color=True), f"{fq(q)} {p.unit}"] if x)
     line = f"✓ <b>Savatga qo'shildi</b>\n\n{escape(p.name)}\n{escape(details)}"
-    if p.price:
-        line += f"\nSumma: {money(total)}"
+    if total:
+        line += f"\nNarx: {money(unit_price(p, opts))} / {p.unit} · Summa: <b>{money(total)}</b>"
     kb = ikb([
         [(f"Buyurtma berish · {len(cart)}", "cart")],
         [("Yana mahsulot qo'shish", "cats")],
@@ -462,12 +471,12 @@ async def cart_view(state: FSMContext) -> tuple[str, InlineKeyboardMarkup]:
             continue
         valid.append(it)
         n = len(valid)
-        _, _, t = calc_line(p, it["qty"])
+        _, _, t = calc_line(p, it["qty"], it["options"])
         total += t
-        neg = neg or not p.price
+        neg = neg or not t
         details = " · ".join(x for x in [opt_text(it["options"], skip_color=True), f"{fq(it['qty'])} {p.unit}"] if x)
         lines.append(f"{n}. <b>{escape(p.name)}</b>")
-        lines.append(f"     {escape(details)}" + (f" · {money(t)}" if p.price else ""))
+        lines.append(f"     {escape(details)}" + (f" · {money(t)}" if t else ""))
         rows.append([(f"✕  {n}. {p.name[:22]} · {opt_text(it['options'], skip_color=True)}", f"rm:{n - 1}")])
     if len(valid) != len(cart):
         await set_cart(state, valid)

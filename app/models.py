@@ -77,6 +77,8 @@ class Product(Base):
     width_options: Mapped[list] = mapped_column(JSON, default=list)  # ["50 sm", "100 sm"]
     color_options: Mapped[list] = mapped_column(JSON, default=list)  # ["Shaffof", "Qora"]
     code_options: Mapped[list] = mapped_column(JSON, default=list)  # ["01", "03", ...] — mahsulot kodi/turi
+    # Razmer va qalinlikka qarab narx: {"6 m|05": 520000}. Bo'lmasa — umumiy `price`.
+    variant_prices: Mapped[dict] = mapped_column(JSON, default=dict)
     wholesale_qty: Mapped[float | None] = mapped_column(Float)  # shu miqdordan boshlab chegirma
     wholesale_discount: Mapped[int] = mapped_column(Integer, default=0)  # foiz
     is_popular: Mapped[bool] = mapped_column(Boolean, default=False)

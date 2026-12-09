@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import store
 from .models import PAYMENT_METHODS, Order, OrderItem, Product, User
-from .serializers import calc_line
+from .serializers import calc_line, unit_price
 
 OPTION_FIELDS = [
     ("Kod", "code_options"),
@@ -72,13 +72,13 @@ async def place_order(
             raise OrderError(f"«{p.name}» uchun minimal miqdor: {p.min_qty:g} {p.unit}")
         allowed = {label: getattr(p, field) or [] for label, field in OPTION_FIELDS}
         options = {k: v for k, v in (item.get("options") or {}).items() if k in allowed and v in allowed[k]}
-        gross, disc, total = calc_line(p, qty)
+        gross, disc, total = calc_line(p, qty, options)
         subtotal += gross
         discount_total += disc
         order.items.append(
             OrderItem(
                 product_id=p.id, product_name=p.name, unit=p.unit, options=options, qty=qty,
-                unit_price=p.price, discount=disc, total=total,
+                unit_price=unit_price(p, options), discount=disc, total=total,
             )
         )
     order.subtotal = subtotal

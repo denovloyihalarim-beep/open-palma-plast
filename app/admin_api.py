@@ -256,6 +256,7 @@ class ProductIn(BaseModel):
     width_options: list[str] = Field(default_factory=list)
     color_options: list[str] = Field(default_factory=list)
     code_options: list[str] = Field(default_factory=list)
+    variant_prices: dict[str, int] = Field(default_factory=dict)
     wholesale_qty: float | None = Field(default=None, ge=0)
     wholesale_discount: int = Field(default=0, ge=0, le=90)
     is_popular: bool = False
@@ -271,6 +272,8 @@ def _apply_product(p: Product, data: ProductIn):
             value = [x.strip()[:40] for x in value if x and x.strip()][:20]
         if field == "image_url":
             value = (value or "").strip() or None
+        if field == "variant_prices":
+            value = {str(k)[:60]: int(v) for k, v in (value or {}).items() if v and int(v) > 0 and "|" in str(k)}
         setattr(p, field, value)
 
 
