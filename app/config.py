@@ -43,3 +43,9 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "").strip()
 
 # Admin panel sessiyalarini imzolash kaliti (bo'sh bo'lsa BOT_TOKEN va paroldan hosil qilinadi)
 SECRET_KEY = os.getenv("SECRET_KEY", "").strip() or ("palma:" + BOT_TOKEN + ":" + ADMIN_PASSWORD)
+
+# Har deployda yangi versiya — Telegram Mini App keshini yangilash uchun
+import time as _time  # noqa: E402
+
+APP_VERSION = (os.getenv("RAILWAY_DEPLOYMENT_ID", "") or str(int(_time.time())))[:8]
+WEBAPP_OPEN_URL = f"{WEBAPP_URL}/?v={APP_VERSION}" if WEBAPP_URL else ""

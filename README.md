@@ -5,7 +5,13 @@ Admin buyurtmalarni Telegram guruhida yoki Mini App'dagi Admin panelda boshqarad
 
 ## Imkoniyatlar
 
-**Mijoz uchun**
+**Bot ichida buyurtma (asosiy usul)**
+- `/start` → menyu: 🛍 Mahsulotlar · 🛒 Savat · 📋 Buyurtmalarim · 📞 Aloqa
+- Mahsulot turi → mahsulot (rasm va tavsif bilan) → kod → miqdor (tayyor tugmalar yoki qo'lda) → savat
+- Rasmiylashtirish: yetkazish/olib ketish → manzil yoki lokatsiya → to'lov → izoh → tasdiqlash
+- Buyurtma darhol guruhga tushadi
+
+**Mini App (qo'shimcha, "🌐 Onlayn do'kon" tugmasi)**
 - Ro'yxatdan o'tish: telefon (kontakt tugmasi), ism, jismoniy shaxs yoki kompaniya (nomi va INN)
 - Katalog: kategoriyalar, qidiruv, "Ommabop" bo'limi
 - Mahsulot: qalinlik, o'lcham va rang tanlash, miqdor, minimal buyurtma, ulgurji chegirma (progress bilan)

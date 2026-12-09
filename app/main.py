@@ -42,6 +42,16 @@ app.include_router(admin_router)
 app.include_router(api_router)
 
 
+@app.middleware("http")
+async def no_stale_cache(request, call_next):
+    """JS/CSS/HTML har safar tekshirilsin — Telegram eski versiyani ko'rsatmasin."""
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.endswith((".js", ".css", ".html")) or path.startswith("/admin"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 @app.get("/health")
 async def health():
     return {"ok": True}

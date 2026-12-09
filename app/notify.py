@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from . import store
-from .config import BRAND, WEBAPP_URL
+from .config import BRAND, WEBAPP_OPEN_URL, WEBAPP_URL
 from .db import Session
 from .models import ORDER_STATUSES, PAYMENT_METHODS, STATUS_FLOW, Order, User
 
@@ -139,7 +139,7 @@ def admin_targets() -> list[int]:
 
 # ---------- Hodisalar ----------
 
-async def new_order(order_id: int):
+async def new_order(order_id: int, notify_client: bool = True):
     o = await load_order(order_id)
     if not get_bot() or not o:
         return
@@ -153,6 +153,8 @@ async def new_order(order_id: int):
                 await get_bot().send_location(chat_id, o.lat, o.lon)
             except Exception:  # noqa: BLE001
                 pass
+    if not notify_client:
+        return
     try:
         await send(o.user.tg_id, "✅ Buyurtmangiz qabul qilindi! Tez orada operatorimiz siz bilan bog'lanadi.\n\n" + order_text(o, False))
     except Exception as e:  # noqa: BLE001
@@ -216,7 +218,7 @@ async def broadcast(tg_ids: list[int], text: str, with_button: bool = True):
     if with_button and WEBAPP_URL.startswith("https://"):
         from aiogram.types import WebAppInfo
 
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🛍 Do'konni ochish", web_app=WebAppInfo(url=WEBAPP_URL))]])
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🛍 Do'konni ochish", web_app=WebAppInfo(url=WEBAPP_OPEN_URL))]])
     ok = 0
     for tg_id in tg_ids:
         try:

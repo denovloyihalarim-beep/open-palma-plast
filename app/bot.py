@@ -17,7 +17,7 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
-    MenuButtonWebApp,
+    MenuButtonCommands,
     Message,
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
@@ -26,9 +26,9 @@ from aiogram.types import (
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from . import notify, store
+from . import notify, shop, store
 from .auth import check_password
-from .config import BOT_TOKEN, BRAND, WEBAPP_URL
+from .config import BOT_TOKEN, BRAND, WEBAPP_OPEN_URL, WEBAPP_URL
 from .db import Session
 from .models import ORDER_STATUSES, Order, User
 
@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 bot: Bot | None = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML)) if BOT_TOKEN else None
 dp = Dispatcher()
 router = Router()
+dp.include_router(shop.router)  # do'kon tugmalari birinchi
 dp.include_router(router)
 
 private = F.chat.type == "private"
@@ -54,14 +55,14 @@ class Reg(StatesGroup):
 
 def shop_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="🛍 Do'konni ochish", web_app=WebAppInfo(url=WEBAPP_URL))]]
+        inline_keyboard=[[InlineKeyboardButton(text="🛍 Do'konni ochish", web_app=WebAppInfo(url=WEBAPP_OPEN_URL))]]
     )
 
 
 def admin_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🛍 Mini App (admin bo'limi)", web_app=WebAppInfo(url=WEBAPP_URL))],
+            [InlineKeyboardButton(text="🛍 Mini App (admin bo'limi)", web_app=WebAppInfo(url=WEBAPP_OPEN_URL))],
             [InlineKeyboardButton(text="🖥 Web admin panel", url=f"{WEBAPP_URL}/admin")],
         ]
     )
@@ -108,9 +109,10 @@ async def finish_registration(target: Message, state: FSMContext, user_tg_id: in
         await s.commit()
     await state.clear()
     await target.answer(
-        "🎉 <b>Ro'yxatdan o'tdingiz!</b>\n\nEndi katalogni ko'rib, buyurtma berishingiz mumkin. Pastdagi tugmani bosing 👇",
-        reply_markup=shop_kb(),
+        "🎉 <b>Ro'yxatdan o'tdingiz!</b>\n\nEndi mahsulotni tanlab, shu yerning o'zida buyurtma berishingiz mumkin.",
+        reply_markup=shop.main_menu(),
     )
+    await shop.show_categories(target, state)
     try:
         await notify.new_user(user)
     except Exception as e:  # noqa: BLE001
@@ -121,14 +123,15 @@ async def finish_registration(target: Message, state: FSMContext, user_tg_id: in
 
 @router.message(CommandStart(), private)
 async def cmd_start(message: Message, state: FSMContext):
-    await state.clear()
     user = await get_or_create_user(message.from_user)
     if user.is_registered:
-        await message.answer(
-            f"👋 Xush kelibsiz, <b>{escape(user.full_name or '')}</b>!\n\n<b>{BRAND}</b> katalogini ochish uchun tugmani bosing 👇",
-            reply_markup=shop_kb(),
-        )
+        await state.set_state(None)  # savat saqlanib qoladi
+        if user.is_blocked:
+            await message.answer("Kirish cheklangan. Administrator bilan bog'laning.")
+            return
+        await shop.send_home(message, state, user)
         return
+    await state.clear()
     await message.answer(
         f"👋 <b>{BRAND}</b>ga xush kelibsiz!\n\n{escape(store.get('welcome_text'))}\n"
         "Buyurtma berish uchun qisqa ro'yxatdan o'ting (1 daqiqa)."
@@ -210,32 +213,13 @@ async def reg_inn(message: Message, state: FSMContext):
 # ---------- Mijoz buyruqlari ----------
 
 @router.message(Command("buyurtmalar"), private)
-async def cmd_orders(message: Message):
-    async with Session() as s:
-        user = await s.scalar(select(User).where(User.tg_id == message.from_user.id))
-        if not user or not user.is_registered:
-            await message.answer("Avval ro'yxatdan o'ting: /start")
-            return
-        orders = (await s.scalars(select(Order).where(Order.user_id == user.id).order_by(Order.id.desc()).limit(5))).all()
-    if not orders:
-        await message.answer("Sizda hali buyurtmalar yo'q.", reply_markup=shop_kb())
-        return
-    text = "<b>📋 Oxirgi buyurtmalaringiz:</b>\n\n" + "\n".join(
-        f"#{o.id} — {ORDER_STATUSES.get(o.status)} — {notify.money(o.total)}" for o in orders
-    )
-    await message.answer(text, reply_markup=shop_kb())
+async def cmd_orders(message: Message, state: FSMContext):
+    await shop.on_orders(message, state)
 
 
 @router.message(Command("aloqa"), private)
-async def cmd_contact(message: Message):
-    lines = [f"📞 Telefon: <b>{escape(store.get('support_phone'))}</b>"]
-    if store.get("support_username"):
-        lines.append(f"💬 Telegram: @{escape(store.get('support_username').lstrip('@'))}")
-    if store.get("working_hours"):
-        lines.append(f"🕘 Ish vaqti: {escape(store.get('working_hours'))}")
-    if store.get("pickup_address"):
-        lines.append(f"🏭 {escape(store.get('pickup_address'))}")
-    await message.answer("\n".join(lines))
+async def cmd_contact(message: Message, state: FSMContext):
+    await shop.on_contact(message, state)
 
 
 # ---------- Admin ----------
@@ -385,7 +369,11 @@ async def fallback(message: Message, state: FSMContext):
     if await state.get_state():
         await message.answer("Iltimos, so'ralgan ma'lumotni kiriting.")
         return
-    await message.answer("Katalogni ochish uchun tugmani bosing 👇", reply_markup=shop_kb())
+    user = await shop.registered_user(message.from_user.id)
+    if not user or not user.is_registered:
+        await message.answer("Boshlash uchun /start bosing.")
+        return
+    await message.answer("Quyidagi menyudan tanlang 👇", reply_markup=shop.main_menu())
 
 
 # ---------- Ishga tushirish ----------
@@ -394,15 +382,14 @@ async def setup_bot():
     await bot.set_my_commands(
         [
             BotCommand(command="start", description="Bosh menyu"),
+            BotCommand(command="mahsulotlar", description="Mahsulotlar"),
             BotCommand(command="buyurtmalar", description="Mening buyurtmalarim"),
             BotCommand(command="aloqa", description="Biz bilan bog'lanish"),
         ],
         scope=BotCommandScopeAllPrivateChats(),
     )
-    if WEBAPP_URL.startswith("https://"):
-        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="🛍 Do'kon", web_app=WebAppInfo(url=WEBAPP_URL)))
-    else:
-        log.warning("WEBAPP_URL https:// bilan boshlanmaydi — Mini App tugmasi ishlamaydi")
+    # Asosiy savdo bot ichida tugmalar orqali; menyu tugmasi buyruqlar ro'yxatini ochadi
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 
 async def run_polling():
