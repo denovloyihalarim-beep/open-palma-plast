@@ -41,6 +41,7 @@ BTN_ORDERS = "📋 Buyurtmalarim"
 BTN_CONTACT = "📞 Aloqa"
 BTN_CANCEL = "Bekor qilish"
 STEP_PROMPT = {"Eni": "Razmerni tanlang", "Rang": "Rangni tanlang", "Qalinlik": "Qalinlikni tanlang", "Kod": "Kodni tanlang"}
+STEP_ORDER = ["Eni", "Qalinlik", "Kod", "Rang"]  # avval razmer, keyin qalinlik
 
 
 class Shop(StatesGroup):
@@ -110,7 +111,7 @@ async def set_cart(state: FSMContext, cart: list[dict]):
     await state.update_data(cart=cart)
 
 
-ORDER = [label for label, _ in OPTION_FIELDS]
+ORDER = STEP_ORDER
 
 
 def ordered(options: dict) -> dict:
@@ -119,8 +120,9 @@ def ordered(options: dict) -> dict:
 
 
 def opt_text(options: dict, skip_color: bool = False) -> str:
+    fmt = {"Kod": "kod {}", "Qalinlik": "qalinlik {}"}
     return " · ".join(
-        f"Kod {v}" if k == "Kod" else v
+        fmt.get(k, "{}").format(v)
         for k, v in ordered(options or {}).items()
         if not (skip_color and k == "Rang")
     )
@@ -132,7 +134,12 @@ def price_text(p: Product) -> str:
 
 def option_steps(p: Product) -> list[tuple[str, list[str]]]:
     """Faqat bir nechta qiymati bor variantlar tanlanadi, bittasi avtomatik qo'yiladi."""
-    return [(label, list(getattr(p, f) or [])) for label, f in OPTION_FIELDS if len(getattr(p, f) or []) > 1]
+    fields = dict((label, f) for label, f in OPTION_FIELDS)
+    return [
+        (label, list(getattr(p, fields[label]) or []))
+        for label in STEP_ORDER
+        if len(getattr(p, fields[label]) or []) > 1
+    ]
 
 
 def fixed_options(p: Product) -> dict:
@@ -283,8 +290,8 @@ async def next_step(call: CallbackQuery, state: FSMContext, p: Product, pending:
     step = pending["step"]
     if step < len(steps):
         label, values = steps[step]
-        rows = chunk([(v, f"o:{i}") for i, v in enumerate(values)], 3)
-        rows.append([("← Orqaga", "cats")])
+        rows = chunk([(v, f"o:{i}") for i, v in enumerate(values)], 4 if len(values) > 4 else 3)
+        rows.append([("← Orqaga", f"p:{p.id}" if step > 0 else "cats")])
         text = product_caption(p, pending["opts"], f"<b>{STEP_PROMPT.get(label, label + 'ni tanlang')}</b>")
     else:
         rows = chunk([(f"{fq(v)} {p.unit}", f"q:{fq(v)}") for v in qty_presets(p)], 3)

@@ -132,7 +132,7 @@
     admin: { tab: "orders", filter: "active", orders: [], stats: null, products: null },
   };
 
-  const optList = (o) => Object.entries(o || {}).filter(([, v]) => v).map(([k, v]) => (k === "Kod" ? `Kod ${v}` : v));
+  const optList = (o) => ["Eni", "Qalinlik", "Kod", "Rang"].filter((k) => o && o[k]).map((k) => (k === "Kod" ? `kod ${o[k]}` : k === "Qalinlik" ? `qalinlik ${o[k]}` : o[k]));
   const priceHtml = (p, per = "/") => p.price ? `${money(p.price)} <small>${per} ${esc(p.unit)}</small>` : `<span class="neg">Narx kelishiladi</span>`;
   const totalText = (t) => (t.total ? money(t.total) + (t.neg ? " + kelishiladi" : "") : t.neg ? "Kelishiladi" : money(0));
   const S = (k, d = "") => (state.config && state.config.settings && state.config.settings[k] != null ? state.config.settings[k] : d);
@@ -306,7 +306,7 @@
   });
 
   // ---------------- Views: Product ----------------
-  const OPT_KEYS = [["Kod", "code_options"], ["Qalinlik", "thickness_options"], ["Eni", "width_options"], ["Rang", "color_options"]];
+  const OPT_KEYS = [["Eni", "width_options"], ["Qalinlik", "thickness_options"], ["Kod", "code_options"], ["Rang", "color_options"]];
   let draft = null;
 
   function ProductPage({ id }) {
@@ -941,7 +941,7 @@
     let pid = 0;
     const CODES = ["01", "03", "04", "05", "06", "07", "08", "09"];
     const C = { 1: ["Oq polietilen plyonka", "Oq", "/assets/plyonka-oq.jpg", "Yorug'likni yaxshi o'tkazadi. Issiqxona, qurilish va qadoqlash uchun."], 2: ["Ko'k polietilen plyonka", "Ko'k", "/assets/plyonka-kok.jpg", "Yomg'ir, qor va changdan himoya. Tom yopish va yuklarni o'rash uchun."], 3: ["Qora polietilen plyonka", "Qora", "/assets/plyonka-qora.jpg", "Yorug'lik o'tkazmaydi. Mulcha va gidroizolyatsiya uchun."] };
-    const P = (cat, w, codes) => ({ id: ++pid, category_id: cat, name: `${C[cat][0]} — ${w}`, description: C[cat][3], image_url: C[cat][2], unit: "rulon", price: 0, min_qty: 1, code_options: codes, thickness_options: [], width_options: [w], color_options: [C[cat][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
+    const P = (cat, w, codes) => ({ id: ++pid, category_id: cat, name: `${C[cat][0]} — ${w}`, description: C[cat][3], image_url: C[cat][2], unit: "rulon", price: 0, min_qty: 1, code_options: codes, thickness_options: cat === 3 ? ["01","02","03","04","05","06","07","08","09"] : ["01","03","04","05","06","07","08","09"], width_options: [w], color_options: [C[cat][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
     const prods = [P(1, "150 sm", CODES), P(1, "2 m", CODES), P(1, "6 m", CODES), P(2, "150 sm", CODES), P(2, "2 m", CODES), P(2, "6 m", CODES), P(3, "2 m", ["01", "02", ...CODES.slice(1)])];
     const LABELS = { new: "🟡 Qabul qilindi", production: "🔵 Ishlab chiqarilmoqda", ready: "🟢 Tayyor", delivering: "🚚 Yo'lda", done: "✅ Yetkazildi", cancelled: "❌ Bekor qilindi" };
     const PAYS = { cash: "💵 Naqd", click: "Click", payme: "Payme", transfer: "🏦 Pul o'tkazma" };

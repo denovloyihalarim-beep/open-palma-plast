@@ -85,7 +85,10 @@ def order_text(o: Order, for_admin: bool) -> str:
         lines.append(f"{escape(u.phone or '-')}" + (f" · @{escape(u.username)}" if u.username else ""))
         lines.append("")
     for i, it in enumerate(o.items, 1):
-        opts = " · ".join(escape(f"Kod {v}" if k == "Kod" else v) for k, v in (it.options or {}).items() if k != "Rang")
+        fmt = {"Kod": "kod {}", "Qalinlik": "qalinlik {}"}
+        order_keys = ["Eni", "Qalinlik", "Kod"]
+        o_ = it.options or {}
+        opts = " · ".join(escape(fmt.get(k, "{}").format(o_[k])) for k in order_keys if o_.get(k))
         lines.append(f"{i}. <b>{escape(it.product_name)}</b>" + (f" · {opts}" if opts else ""))
         if it.unit_price:
             line = f"   {qty(it.qty)} {it.unit} × {money(it.unit_price)} = {money(it.total + it.discount)}"

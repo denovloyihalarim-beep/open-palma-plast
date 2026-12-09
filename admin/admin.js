@@ -300,7 +300,7 @@
         ${o.comment ? `<dt>Izoh</dt><dd>${esc(o.comment)}</dd>` : ""}
       </dl></div>
       <div class="card card-pad"><div class="card-title">Mahsulotlar</div><div class="items">${o.items.map((i) => `
-        <div class="item"><div><div class="strong">${esc(i.name)}</div><div class="muted">${Object.entries(i.options || {}).map(([k, v]) => esc(k === "Kod" ? "Kod " + v : v)).join(" · ")}${Object.keys(i.options || {}).length ? " · " : ""}${num(i.qty)} ${esc(i.unit)}${i.unit_price ? ` × ${money(i.unit_price)}` : " · narx kelishiladi"}</div></div>
+        <div class="item"><div><div class="strong">${esc(i.name)}</div><div class="muted">${["Eni", "Qalinlik", "Kod", "Rang"].filter((k) => (i.options || {})[k]).map((k) => esc(k === "Kod" ? "kod " + i.options[k] : k === "Qalinlik" ? "qalinlik " + i.options[k] : i.options[k])).join(" · ")}${Object.keys(i.options || {}).length ? " · " : ""}${num(i.qty)} ${esc(i.unit)}${i.unit_price ? ` × ${money(i.unit_price)}` : " · narx kelishiladi"}</div></div>
         <div class="num"><div class="strong">${money(i.total)}</div>${i.discount ? `<div class="muted">−${money(i.discount)}</div>` : ""}</div></div>`).join("")}</div>
         <div style="margin-top:10px">
           <div class="sumrow muted"><span>Mahsulotlar</span><span>${money(o.subtotal)}</span></div>

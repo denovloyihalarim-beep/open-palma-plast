@@ -10,7 +10,15 @@ from .models import Category, Product, Setting
 
 log = logging.getLogger("palma")
 
-CATALOG_VERSION = "4"
+CATALOG_VERSION = "5"
+
+# Qalinlik kodlari (sex ro'yxati bo'yicha). Qora plyonkada 02 ham bor.
+THICKNESS = ["01", "03", "04", "05", "06", "07", "08", "09"]
+THICKNESS_QORA = ["01", "02", "03", "04", "05", "06", "07", "08", "09"]
+
+
+def thickness_for(color: str) -> list[str]:
+    return THICKNESS_QORA if color == "Qora" else THICKNESS
 
 COLORS = {
     "oq": {
@@ -24,7 +32,7 @@ COLORS = {
             "chang-namlikdan himoyalash hamda qadoqlash uchun mos.\n\n"
             "• Material: polietilen (PE), birlamchi xomashyo\n"
             "• Rulonda, zavod qadoqida\n"
-            "• Razmerlar: {sizes}"
+            "• Razmerlar: {sizes}\n• Qalinlik: 01–09"
         ),
     },
     "kok": {
@@ -38,7 +46,7 @@ COLORS = {
             "mahsulotni saqlash uchun ideal.\n\n"
             "• Material: polietilen (PE)\n"
             "• Suv o'tkazmaydi, yirtilishga chidamli\n"
-            "• Razmerlar: {sizes}"
+            "• Razmerlar: {sizes}\n• Qalinlik: 01–09"
         ),
     },
     "qora": {
@@ -52,7 +60,7 @@ COLORS = {
             "hamda qurilish ishlari uchun.\n\n"
             "• Material: polietilen (PE)\n"
             "• Quyosh nuriga chidamli, suv o'tkazmaydi\n"
-            "• Razmerlar: {sizes}"
+            "• Razmerlar: {sizes}\n• Qalinlik: 01–09"
         ),
     },
 }
@@ -87,7 +95,7 @@ async def _create_catalog(s):
             code_options=[],
             width_options=list(widths),
             color_options=[c["color"]],
-            thickness_options=[],
+            thickness_options=thickness_for(c["color"]),
             wholesale_qty=None,
             wholesale_discount=0,
             is_popular=True,
@@ -102,6 +110,18 @@ async def seed():
         row = await s.get(Setting, "catalog_version")
         if row and row.value == CATALOG_VERSION:
             return
+        if row and row.value == "4":
+            # v4 -> v5: qalinlik (01–09) qo'shildi
+            for p in (await s.scalars(select(Product).where(Product.is_active.is_(True)))).all():
+                color = (p.color_options or [""])[0]
+                p.thickness_options = thickness_for(color)
+                p.code_options = []
+                if p.description and "Qalinlik" not in p.description:
+                    p.description = p.description.rstrip() + "\n• Qalinlik: 01–09"
+            await s.commit()
+            await store.update({"catalog_version": CATALOG_VERSION})
+            log.info("Mahsulotlarga qalinlik qo'shildi")
+            return
         if row and row.value == "3":
             # v3 -> v4: mahsulotlar endi faqat rulonda sotiladi (mahsulotlar o'zgarmaydi)
             for p in (await s.scalars(select(Product).where(Product.is_active.is_(True)))).all():
@@ -110,6 +130,7 @@ async def seed():
                 if p.wholesale_qty and p.wholesale_qty > 50:
                     p.wholesale_qty = None
                     p.wholesale_discount = 0
+                p.thickness_options = thickness_for((p.color_options or [""])[0])
             await s.commit()
             await store.update({"catalog_version": CATALOG_VERSION})
             log.info("Sotuv birligi rulonga o'tkazildi")
