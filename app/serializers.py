@@ -22,6 +22,7 @@ def product_dict(p: Product) -> dict:
         "thickness_options": p.thickness_options or [],
         "width_options": p.width_options or [],
         "color_options": p.color_options or [],
+        "code_options": p.code_options or [],
         "wholesale_qty": p.wholesale_qty,
         "wholesale_discount": p.wholesale_discount,
         "is_popular": p.is_popular,

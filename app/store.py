@@ -12,8 +12,8 @@ DEFAULTS: dict[str, str] = {
     "support_username": SUPPORT_USERNAME,
     "working_hours": "Du–Sha, 09:00–18:00",
     "pickup_address": "Sex manzili: (admin panelda kiriting)",
-    "banner_title": "Ulgurji xaridga chegirma",
-    "banner_text": "Hajm qancha katta bo'lsa — narx shuncha arzon",
+    "banner_title": "Zavod narxida polietilen plyonka",
+    "banner_text": "Oq, ko'k va qora · 150 sm, 2 m, 6 m · ulgurji va chakana",
     "delivery_note": "Yetkazib berish narxi operator bilan kelishiladi",
     "min_order_sum": "0",
     "payments": "cash,click,payme,transfer",
@@ -22,7 +22,8 @@ DEFAULTS: dict[str, str] = {
     "remind_minutes": "10",  # yangi buyurtmani hech kim olmasa, necha daqiqadan keyin eslatish (0 — o'chiq)
     "report_time": "19:00",  # kunlik hisobot vaqti (Toshkent), bo'sh — o'chiq
     "last_report_date": "",
-    "welcome_text": "Sifatli plyonka va paketlar — to'g'ridan-to'g'ri ishlab chiqaruvchidan.",
+    "catalog_version": "",
+    "welcome_text": "Palma Plast 777 — sifatli polietilen plyonka to'g'ridan-to'g'ri ishlab chiqaruvchidan.",
 }
 
 PUBLIC_KEYS = [

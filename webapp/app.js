@@ -11,7 +11,8 @@
   const sheetRoot = document.getElementById("sheet-root");
 
   // ---------------- Icons ----------------
-  const LOGO = `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2BD67B"/><stop offset="1" stop-color="#0B6E37"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#lg)"/><path d="M32 52V30" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><path d="M32 30c-3-8-11-11-19-8 6 1 11 4 13 9" fill="#fff"/><path d="M32 30c3-8 11-11 19-8-6 1-11 4-13 9" fill="#fff"/><path d="M32 30c-6-5-8-12-4-18 1 6 3 11 5 14" fill="#fff" opacity=".85"/><path d="M32 30c6-5 8-12 4-18-1 6-3 11-5 14" fill="#fff" opacity=".85"/><path d="M22 52h20" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".7"/></svg>`;
+  const LOGO_IMG = `<img src="/assets/logo-icon.png" alt="Palma Plast 777" class="logo-img">`;
+  const LOGO_OLD = `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2BD67B"/><stop offset="1" stop-color="#0B6E37"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#lg)"/><path d="M32 52V30" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><path d="M32 30c-3-8-11-11-19-8 6 1 11 4 13 9" fill="#fff"/><path d="M32 30c3-8 11-11 19-8-6 1-11 4-13 9" fill="#fff"/><path d="M32 30c-6-5-8-12-4-18 1 6 3 11 5 14" fill="#fff" opacity=".85"/><path d="M32 30c6-5 8-12 4-18-1 6-3 11-5 14" fill="#fff" opacity=".85"/><path d="M22 52h20" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".7"/></svg>`;
   const I = {
     home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>`,
     cart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>`,
@@ -131,20 +132,24 @@
     admin: { tab: "orders", filter: "active", orders: [], stats: null, products: null },
   };
 
+  const optList = (o) => Object.entries(o || {}).filter(([, v]) => v).map(([k, v]) => (k === "Kod" ? `Kod ${v}` : v));
+  const priceHtml = (p, per = "/") => p.price ? `${money(p.price)} <small>${per} ${esc(p.unit)}</small>` : `<span class="neg">Narx kelishiladi</span>`;
+  const totalText = (t) => (t.total ? money(t.total) + (t.neg ? " + kelishiladi" : "") : t.neg ? "Kelishiladi" : money(0));
   const S = (k, d = "") => (state.config && state.config.settings && state.config.settings[k] != null ? state.config.settings[k] : d);
   const saveCart = () => { store.set("cart", state.cart); renderTabbar(); };
   const productById = (id) => state.products.find((p) => p.id === id);
   const cartCount = () => state.cart.length;
 
   function cartTotals() {
-    let gross = 0, disc = 0;
+    let gross = 0, disc = 0, neg = false;
     state.cart.forEach((it) => {
       const p = productById(it.product_id);
       if (!p) return;
+      if (!p.price) neg = true;
       const l = lineCalc(p, it.qty);
       gross += l.gross; disc += l.disc;
     });
-    return { gross, disc, total: gross - disc };
+    return { gross, disc, total: gross - disc, neg };
   }
 
   // ---------------- Navigation ----------------
@@ -221,8 +226,8 @@
       <div class="pimg">${productArt(p)}${badge}</div>
       <div class="pbody">
         <div class="pname">${esc(p.name)}</div>
-        <div class="pmeta">min. ${num(p.min_qty)} ${esc(p.unit)}</div>
-        <div class="prow"><div class="pprice">${money(p.price)} <small>/ ${esc(p.unit)}</small></div>
+        <div class="pmeta">${(p.code_options || []).length ? `${p.code_options.length} xil kod · ` : ""}min. ${num(p.min_qty)} ${esc(p.unit)}</div>
+        <div class="prow"><div class="pprice">${priceHtml(p)}</div>
         <button class="qadd ${inCart ? "in" : ""}" data-qadd="${p.id}" aria-label="Savatga qo'shish">${inCart ? I.check : I.plus}</button></div>
       </div>
     </div>`;
@@ -240,15 +245,15 @@
     return `
       <header class="hero-head">
         <div class="brand-row">
-          <div class="brand-logo">${LOGO}</div>
-          <div><div class="brand-title">Open Palma Plast</div><div class="brand-sub">Plyonka va paketlar ishlab chiqaruvchisi</div></div>
+          <div class="brand-logo">${LOGO_IMG}</div>
+          <div><div class="brand-title">Open Palma Plast</div><div class="brand-sub">Polietilen plyonka ishlab chiqaruvchisi</div></div>
         </div>
         <div class="hello">${name ? `Salom, ${esc(name)} 👋 ` : ""}Bugun nima buyurtma qilamiz?</div>
       </header>
       <label class="search">${I.search}<input id="q" type="search" placeholder="Mahsulot qidirish..." value="${esc(state.q)}" autocomplete="off"></label>
 
       ${S("shop_open", "1") !== "1" ? `<div class="section"><div class="promo closed"><div class="promo-ico">⏸</div><div><b>Do'kon vaqtincha yopiq</b><span>${esc(S("closed_text"))}</span></div></div></div>`
-        : !q && (S("banner_title") || maxDisc) ? `<div class="section"><div class="promo"><div class="promo-ico">%</div><div><b>${esc(S("banner_title") || "Ulgurji xaridga chegirma")}${maxDisc ? ` — ${maxDisc}% gacha` : ""}</b><span>${esc(S("banner_text"))}</span></div></div></div>` : ""}
+        : !q && (S("banner_title") || maxDisc) ? `<div class="section"><div class="promo"><div class="promo-ico">🏭</div><div><b>${esc(S("banner_title") || "Ulgurji xaridga chegirma")}${maxDisc ? ` — ${maxDisc}% gacha` : ""}</b><span>${esc(S("banner_text"))}</span></div></div></div>` : ""}
 
       <div class="section">
         <div class="chips" id="chips">
@@ -263,7 +268,7 @@
         <h2 class="section-title">${q ? "Qidiruv natijalari" : state.cat ? esc((state.categories.find((c) => c.id === state.cat) || {}).name) : "Barcha mahsulotlar"} <small>${list.length} ta</small></h2>
         ${list.length ? `<div class="grid">${list.map(productCard).join("")}</div>` : `<div class="empty"><div class="empty-ico">🔍</div><h3>Hech narsa topilmadi</h3>Boshqa so'z bilan qidirib ko'ring</div>`}
       </div>
-      ${state.cart.length ? `<button class="cartbar" data-go="cart"><span class="cb-n">${state.cart.length}</span><span>Savat</span><b>${money(cartTotals().total)}</b>${I.arrow}</button>` : ""}`;
+      ${state.cart.length ? `<button class="cartbar" data-go="cart"><span class="cb-n">${state.cart.length}</span><span>Savat</span><b>${totalText(cartTotals())}</b>${I.arrow}</button>` : ""}`;
   }
   Home.after = () => {
     const inp = document.getElementById("q");
@@ -301,7 +306,7 @@
   });
 
   // ---------------- Views: Product ----------------
-  const OPT_KEYS = [["Qalinlik", "thickness_options"], ["Eni", "width_options"], ["Rang", "color_options"]];
+  const OPT_KEYS = [["Kod", "code_options"], ["Qalinlik", "thickness_options"], ["Eni", "width_options"], ["Rang", "color_options"]];
   let draft = null;
 
   function ProductPage({ id }) {
@@ -315,7 +320,7 @@
       <div class="detail-img">${productArt(p)}</div>
       <div class="detail">
         <h1>${esc(p.name)}</h1>
-        <div class="price-big">${money(p.price)} <small>/ 1 ${esc(p.unit)}</small></div>
+        <div class="price-big">${priceHtml(p, "/ 1")}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
         ${OPT_KEYS.map(([k, f]) => (p[f] || []).length ? `
           <div class="opt-label">${k}</div>
@@ -340,7 +345,9 @@
     const step = p.unit === "kg" ? (p.min_qty >= 50 ? 10 : 5) : 1;
     const update = () => {
       const l = lineCalc(p, draft.qty || 0);
-      document.getElementById("psum").innerHTML = `<small>Jami${l.disc ? ` <s>${money(l.gross)}</s>` : ""}</small><b>${money(l.total)}</b>`;
+      document.getElementById("psum").innerHTML = p.price
+        ? `<small>Jami${l.disc ? ` <s>${money(l.gross)}</s>` : ""}</small><b>${money(l.total)}</b>`
+        : `<small>Narx</small><b>Kelishiladi</b>`;
       const ws = document.getElementById("ws");
       if (p.wholesale_qty && p.wholesale_discount) {
         const pct = Math.min(100, ((draft.qty || 0) / p.wholesale_qty) * 100);
@@ -397,27 +404,28 @@
         ${state.cart.map((it, i) => {
           const p = productById(it.product_id);
           const l = lineCalc(p, it.qty);
-          const opts = Object.values(it.options || {}).filter(Boolean).join(" · ");
+          const opts = optList(it.options).join(" · ");
           return `<div class="card citem">
             <div class="cthumb">${productArt(p)}</div>
             <div class="cinfo">
               <div class="cname">${esc(p.name)}</div>
               ${opts ? `<div class="copts">${esc(opts)}</div>` : ""}
-              <div class="copts">${money(p.price)} / ${esc(p.unit)}${l.disc ? ` · <span style="color:var(--brand-600);font-weight:600">−${p.wholesale_discount}%</span>` : ""}</div>
+              <div class="copts">${p.price ? `${money(p.price)} / ${esc(p.unit)}` : "Narx kelishiladi"}${l.disc ? ` · <span style="color:var(--brand-600);font-weight:600">−${p.wholesale_discount}%</span>` : ""}</div>
               <div class="crow">
                 <div class="stepper sm"><button data-cstep="${i}" data-d="-1">−</button><input data-cqty="${i}" type="number" inputmode="decimal" value="${num(it.qty)}"><button data-cstep="${i}" data-d="1">+</button></div>
                 <span class="unit" style="font-size:13px">${esc(p.unit)}</span>
                 <button class="icon-btn" data-del="${i}" aria-label="O'chirish">${I.trash}</button>
               </div>
-              <div class="ctotal">${money(l.total)}</div>
+              <div class="ctotal">${p.price ? money(l.total) : '<span class="neg">Operator aytadi</span>'}</div>
             </div>
           </div>`;
         }).join("")}
       </div>
       <div class="card summary">
-        <div class="srow muted"><span>Mahsulotlar (${state.cart.length})</span><span>${money(t.gross)}</span></div>
+        <div class="srow muted"><span>Mahsulotlar (${state.cart.length})</span><span>${t.gross ? money(t.gross) : "—"}</span></div>
         ${t.disc ? `<div class="srow green"><span>Ulgurji chegirma</span><span>−${money(t.disc)}</span></div>` : ""}
-        <div class="srow total"><span>Jami</span><span>${money(t.total)}</span></div>
+        <div class="srow total"><span>Jami</span><span>${totalText(t)}</span></div>
+        ${t.neg ? `<p class="hint">Narxi kelishiladigan mahsulotlar uchun operator buyurtmani tasdiqlashda narxni aytadi.</p>` : ""}
       </div>
       <div class="section"><button class="btn block" data-checkout>Rasmiylashtirish →</button></div>`;
   }
@@ -487,15 +495,15 @@
           <textarea class="textarea" id="cmt" placeholder="Masalan: logotip faylini Telegram'da yuboraman">${esc(c.comment)}</textarea>
         </div>
         <div class="card fcard">
-          <div class="srow muted"><span>Mahsulotlar</span><span>${money(t.gross)}</span></div>
+          <div class="srow muted"><span>Mahsulotlar</span><span>${t.gross ? money(t.gross) : "—"}</span></div>
           ${t.disc ? `<div class="srow green"><span>Chegirma</span><span>−${money(t.disc)}</span></div>` : ""}
           <div class="srow muted"><span>Yetkazib berish</span><span>${c.delivery_type === "pickup" ? "—" : "Kelishiladi"}</span></div>
-          <div class="srow total"><span>Jami</span><span>${money(t.total)}</span></div>
+          <div class="srow total"><span>Jami</span><span>${totalText(t)}</span></div>
           ${c.delivery_type === "delivery" && S("delivery_note") ? `<p class="hint">${esc(S("delivery_note"))}</p>` : ""}
         </div>
       </div>
       <div class="actionbar">
-        <div class="sum"><small>To'lov uchun</small><b>${money(t.total)}</b></div>
+        <div class="sum"><small>To'lov uchun</small><b>${totalText(t)}</b></div>
         <button class="btn" id="place">Buyurtma berish</button>
       </div>`;
   }
@@ -584,7 +592,7 @@
     return `<div class="success">
       <div class="success-ico">${I.check}</div>
       <h2>Buyurtma #${id} qabul qilindi!</h2>
-      <p>Jami: <b>${money(total)}</b><br>Operatorimiz tez orada siz bilan bog'lanadi. Holat o'zgarishlarini botda xabar qilamiz.</p>
+      <p>${total ? `Jami: <b>${money(total)}</b><br>` : ""}Operatorimiz tez orada siz bilan bog'lanadi. Holat o'zgarishlarini botda xabar qilamiz.</p>
       <button class="btn block" data-go="orders">Buyurtmalarimni ko'rish</button>
       <button class="btn block ghost mt" data-go="home">Xaridni davom ettirish</button>
     </div>`;
@@ -606,8 +614,8 @@
   }
   function orderItems(o) {
     return `<div class="oitems">${o.items.map((it) => {
-      const opts = Object.values(it.options || {}).join(" · ");
-      return `<div class="oitem"><span>${esc(it.name)}${opts ? ` (${esc(opts)})` : ""} × ${num(it.qty)} ${esc(it.unit)}</span><span>${money(it.total)}</span></div>`;
+      const opts = optList(it.options).join(" · ");
+      return `<div class="oitem"><span>${esc(it.name)}${opts ? ` (${esc(opts)})` : ""} × ${num(it.qty)} ${esc(it.unit)}</span><span>${it.unit_price ? money(it.total) : "kelishiladi"}</span></div>`;
     }).join("")}</div>`;
   }
 
@@ -633,7 +641,7 @@
           ${orderItems(o)}
           ${o.delivery_fee ? `<div class="oitem" style="font-size:14px;margin-top:6px"><span class="muted">Yetkazib berish</span><span>${money(o.delivery_fee)}</span></div>` : ""}
           <div class="ofoot">
-            <div class="ototal">${money(o.total)}</div>
+            <div class="ototal">${o.total ? money(o.total) : "Narx kelishiladi"}</div>
             <div class="obtns">
               ${o.status === "new" ? `<button class="btn sm danger-ghost" data-cancel="${o.id}">Bekor qilish</button>` : ""}
               <button class="btn sm ghost" data-repeat="${o.id}">🔁 Qayta</button>
@@ -697,7 +705,8 @@
         ${S("working_hours") ? `<div class="menu-item"><span class="mi">🕘</span><span>${esc(S("working_hours"))}</span></div>` : ""}
         ${S("pickup_address") ? `<div class="menu-item"><span class="mi">🏭</span><span>${esc(S("pickup_address"))}</span></div>` : ""}
       </div>
-      <p class="center muted" style="font-size:12px;margin-top:24px">Open Palma Plast · v1.0</p>`;
+      <div class="brand-foot"><img src="/assets/logo-full.png" alt="Palma Plast 777 — polietilen plyonka"></div>
+      <p class="center muted" style="font-size:12px;margin-top:8px">© Palma Plast 777 · Polietilen plyonka ishlab chiqaruvchisi</p>`;
   }
   Profile.after = () => {
     document.getElementById("edit").addEventListener("click", openProfileSheet);
@@ -739,8 +748,8 @@
   async function loadAdmin() {
     const a = state.admin;
     try {
-      const [stats, orders] = await Promise.all([api.get("/api/admin/stats"), api.get("/api/admin/orders?status=" + encodeURIComponent(a.filter))]);
-      a.stats = stats; a.orders = orders;
+      const [stats, orders] = await Promise.all([api.get("/api/admin/stats?days=30"), api.get("/api/admin/orders?limit=50&status=" + encodeURIComponent(a.filter))]);
+      a.stats = stats; a.orders = orders.items || [];
       if (a.tab === "products" || !a.products) a.products = await api.get("/api/admin/products");
     } catch (e) { toast(e.message, true); }
     if (state.tab === "admin" && !state.stack.length) render();
@@ -754,8 +763,8 @@
       <div class="section" style="padding-top:0;padding-bottom:12px"><button class="btn block ghost" id="a_web">🖥 To'liq web admin panelni ochish</button></div>`;
     if (!s) return head + `<div class="boot" style="height:50vh"><div class="spinner"></div></div>`;
     const stats = `<div class="stats">
-      <div class="card stat hl"><small>Bugun</small><b>${money(s.today_sum)}</b><small>${s.today_orders} ta buyurtma</small></div>
-      <div class="card stat"><small>30 kun</small><b>${money(s.month_sum)}</b><small>${s.month_orders} ta buyurtma</small></div>
+      <div class="card stat hl"><small>Bugun</small><b>${money(s.today.sum)}</b><small>${s.today.orders} ta buyurtma</small></div>
+      <div class="card stat"><small>30 kun</small><b>${money(s.period.sum)}</b><small>${s.period.orders} ta buyurtma</small></div>
       <div class="card stat"><small>Faol buyurtmalar</small><b>${s.active_orders}</b></div>
       <div class="card stat"><small>Mijozlar</small><b>${s.clients}</b></div>
     </div>`;
@@ -794,7 +803,7 @@
           return `<div class="section-title" style="margin:8px 0 0">${esc(c.icon)} ${esc(c.name)} <small>${items.length}</small></div>` +
             items.map((p) => `<button class="card aprod ${p.is_active ? "" : "off"}" data-aedit="${p.id}">
               <div class="cthumb">${productArt(p)}</div>
-              <div class="cinfo"><div class="cname">${esc(p.name)}${p.is_active ? "" : " · <span class='muted'>yashirin</span>"}</div><div class="copts">${money(p.price)} / ${esc(p.unit)}${p.is_popular ? " · 🔥" : ""}</div></div>
+              <div class="cinfo"><div class="cname">${esc(p.name)}${p.is_active ? "" : " · <span class='muted'>yashirin</span>"}</div><div class="copts">${p.price ? `${money(p.price)} / ${esc(p.unit)}` : "Narx kelishiladi"}${p.is_popular ? " · 🔥" : ""}</div></div>
               <span class="chev muted">›</span></button>`).join("");
         }).join("")}</div>`;
     }
@@ -832,11 +841,12 @@
         <div class="field"><label>Birlik</label><select class="select" id="p_unit">${units.map((u) => `<option ${u === p.unit ? "selected" : ""}>${u}</option>`).join("")}</select></div>
       </div>
       <div class="row2">
-        <div class="field"><label>Narx (so'm) *</label><input class="input" id="p_price" type="number" inputmode="numeric" value="${esc(p.price)}"></div>
+        <div class="field"><label>Narx (so'm, 0 — kelishiladi)</label><input class="input" id="p_price" type="number" inputmode="numeric" value="${esc(p.price)}"></div>
         <div class="field"><label>Minimal miqdor</label><input class="input" id="p_min" type="number" inputmode="decimal" value="${esc(p.min_qty)}"></div>
       </div>
       <div class="field"><label>Tavsif</label><textarea class="textarea" id="p_desc">${esc(p.description)}</textarea></div>
       <div class="field"><label>Rasm havolasi (URL)</label><input class="input" id="p_img" value="${esc(p.image_url || "")}" placeholder="https://..."></div>
+      <div class="field"><label>Kodlar (vergul bilan)</label><input class="input" id="p_code" value="${esc((p.code_options || []).join(", "))}" placeholder="01, 03, 04"></div>
       <div class="field"><label>Qalinliklar (vergul bilan)</label><input class="input" id="p_th" value="${esc((p.thickness_options || []).join(", "))}" placeholder="20 mkm, 30 mkm"></div>
       <div class="field"><label>O'lcham / eni (vergul bilan)</label><input class="input" id="p_w" value="${esc((p.width_options || []).join(", "))}" placeholder="50 sm, 100 sm"></div>
       <div class="field"><label>Ranglar (vergul bilan)</label><input class="input" id="p_col" value="${esc((p.color_options || []).join(", "))}" placeholder="Oq, Qora"></div>
@@ -854,7 +864,7 @@
         const body = {
           category_id: +v("p_cat"), name: v("p_name"), description: v("p_desc"), image_url: v("p_img") || null, unit: v("p_unit"),
           price: parseInt(v("p_price"), 10), min_qty: parseFloat(v("p_min")) || 0,
-          thickness_options: list("p_th"), width_options: list("p_w"), color_options: list("p_col"),
+          code_options: list("p_code"), thickness_options: list("p_th"), width_options: list("p_w"), color_options: list("p_col"),
           wholesale_qty: v("p_wq") ? parseFloat(v("p_wq")) : null, wholesale_discount: parseInt(v("p_wd"), 10) || 0,
           is_popular: document.getElementById("p_pop").checked, is_active: document.getElementById("p_act").checked, sort: p.sort || 0,
         };
@@ -880,7 +890,7 @@
   // ---------------- Blocked screens ----------------
   function gate(title, text, btn) {
     tabbar.classList.add("hidden");
-    app.innerHTML = `<div class="success fade-in"><div class="brand-logo" style="width:84px;height:84px;margin:0 auto 22px">${LOGO}</div>
+    app.innerHTML = `<div class="success fade-in"><div class="brand-logo" style="width:84px;height:84px;margin:0 auto 22px">${LOGO_IMG}</div>
       <h2>${title}</h2><p>${text}</p>${btn || ""}</div>`;
     const c = document.getElementById("closeapp");
     if (c) c.addEventListener("click", () => tg && tg.close());
@@ -896,7 +906,7 @@
   }
 
   async function boot() {
-    document.querySelector(".boot-logo").innerHTML = LOGO;
+    document.querySelector(".boot-logo").innerHTML = LOGO_IMG;
     if (tg) {
       tg.ready();
       tg.expand();
@@ -926,26 +936,12 @@
 
   // ---------------- Demo (preview) mode ----------------
   const Mock = (() => {
-    const cats = [
-      { id: 1, name: "Paketlar", icon: "🛍" }, { id: 2, name: "Stretch plyonka", icon: "🎞" },
-      { id: 3, name: "Issiqxona plyonkasi", icon: "🌱" }, { id: 4, name: "Texnik plyonka", icon: "🧱" }, { id: 5, name: "Logotipli paket", icon: "✨" },
-    ];
+    const cats = [{ id: 1, name: "Oq plyonka", icon: "⚪" }, { id: 2, name: "Ko'k plyonka", icon: "🔵" }, { id: 3, name: "Qora plyonka", icon: "⚫" }];
     let pid = 0;
-    const P = (category_id, name, description, unit, price, min_qty, th, w, col, wq, wd, pop) => ({
-      id: ++pid, category_id, name, description, image_url: null, unit, price, min_qty, thickness_options: th, width_options: w, color_options: col,
-      wholesale_qty: wq, wholesale_discount: wd, is_popular: !!pop, is_active: true, sort: pid,
-    });
-    const prods = [
-      P(1, "Mayka paket", "Do'kon va bozorlar uchun mustahkam mayka paket. Ko'p qatlamli, yirtilmaydi.", "kg", 24000, 10, ["15 mkm", "20 mkm", "30 mkm"], ["24×42 sm", "30×55 sm", "38×65 sm"], ["Oq", "Qora", "Ko'k", "Sariq"], 100, 5, 1),
-      P(1, "Fasovka paket", "Oziq-ovqat mahsulotlarini qadoqlash uchun shaffof fasovka paketi.", "kg", 26000, 10, ["8 mkm", "10 mkm", "12 mkm"], ["18×35 sm", "25×40 sm", "30×50 sm"], ["Shaffof"], 100, 5),
-      P(1, "Musor paketi (rulon)", "Uy va ofis uchun mustahkam musor paketlari, rulonda.", "rulon", 9000, 20, ["20 mkm", "35 mkm"], ["35 L", "60 L", "120 L"], ["Qora", "Ko'k"], 200, 7),
-      P(2, "Stretch plyonka (qo'lda)", "Yuklarni o'rash va paletlash uchun yuqori cho'ziluvchan stretch plyonka.", "rulon", 85000, 1, ["17 mkm", "20 mkm", "23 mkm"], ["50 sm"], ["Shaffof", "Qora"], 30, 6, 1),
-      P(2, "Stretch plyonka (mashina)", "Avtomatik o'rash mashinalari uchun 300% gacha cho'ziladigan plyonka.", "kg", 21000, 50, ["17 mkm", "20 mkm", "23 mkm"], ["50 sm"], ["Shaffof"], 500, 5),
-      P(3, "Issiqxona plyonkasi (UV)", "Quyosh nuriga chidamli, 2–3 mavsumga yetadigan UV-stabilizatorli plyonka.", "kg", 23000, 25, ["100 mkm", "120 mkm", "150 mkm", "200 mkm"], ["3 m", "6 m", "12 m"], ["Shaffof"], 300, 6, 1),
-      P(3, "Mulcha plyonka", "Begona o'tlarga qarshi va namlikni saqlash uchun qora mulcha plyonka.", "kg", 22000, 25, ["30 mkm", "50 mkm"], ["1.2 m", "1.4 m"], ["Qora", "Qora-oq"], 300, 5),
-      P(4, "Qurilish plyonkasi", "Gidroizolyatsiya va qurilish ishlari uchun qalin texnik plyonka.", "kg", 17000, 25, ["100 mkm", "150 mkm", "200 mkm"], ["3 m", "6 m"], ["Qora", "Shaffof"], 300, 5),
-      P(5, "Logotipli mayka paket", "Brendingiz logotipi bilan bosilgan paket (1–4 rang). Buyurtmadan so'ng dizayner siz bilan bog'lanadi.", "kg", 34000, 100, ["20 mkm", "30 mkm", "40 mkm"], ["30×55 sm", "38×65 sm", "45×75 sm"], ["Oq", "Qora", "Rangli"], 500, 8, 1),
-    ];
+    const CODES = ["01", "03", "04", "05", "06", "07", "08", "09"];
+    const C = { 1: ["Oq polietilen plyonka", "Oq", "/assets/plyonka-oq.jpg", "Yorug'likni yaxshi o'tkazadi. Issiqxona, qurilish va qadoqlash uchun."], 2: ["Ko'k polietilen plyonka", "Ko'k", "/assets/plyonka-kok.jpg", "Yomg'ir, qor va changdan himoya. Tom yopish va yuklarni o'rash uchun."], 3: ["Qora polietilen plyonka", "Qora", "/assets/plyonka-qora.jpg", "Yorug'lik o'tkazmaydi. Mulcha va gidroizolyatsiya uchun."] };
+    const P = (cat, w, codes) => ({ id: ++pid, category_id: cat, name: `${C[cat][0]} — ${w}`, description: C[cat][3], image_url: C[cat][2], unit: "kg", price: 0, min_qty: 1, code_options: codes, thickness_options: [], width_options: [w], color_options: [C[cat][1]], wholesale_qty: null, wholesale_discount: 0, is_popular: w === "2 m", is_active: true, sort: pid });
+    const prods = [P(1, "150 sm", CODES), P(1, "2 m", CODES), P(1, "6 m", CODES), P(2, "150 sm", CODES), P(2, "2 m", CODES), P(2, "6 m", CODES), P(3, "2 m", ["01", "02", ...CODES.slice(1)])];
     const LABELS = { new: "🟡 Qabul qilindi", production: "🔵 Ishlab chiqarilmoqda", ready: "🟢 Tayyor", delivering: "🚚 Yo'lda", done: "✅ Yetkazildi", cancelled: "❌ Bekor qilindi" };
     const PAYS = { cash: "💵 Naqd", click: "Click", payme: "Payme", transfer: "🏦 Pul o'tkazma" };
     const me = { id: 1, tg_id: 1, full_name: "Aziz Karimov", phone: "+998 90 123 45 67", client_type: "company", company_name: "Baraka Market", inn: "301234567", address: "Toshkent, Chilonzor 9-kvartal" };
@@ -955,15 +951,15 @@
       return { id, status, status_label: LABELS[status], delivery_type: "delivery", address: me.address, lat: null, lon: null, payment_method: "cash", payment_label: PAYS.cash, comment: null, subtotal: sub, discount: disc, total: sub - disc, created_at: new Date(Date.now() - ago * 3600e3).toISOString(), items: its, user: me, ...extra };
     };
     let orders = [
-      mk(1042, "production", [[0, 150, { Qalinlik: "20 mkm", Eni: "30×55 sm", Rang: "Oq" }], [3, 10, { Qalinlik: "20 mkm", Eni: "50 sm", Rang: "Shaffof" }]], 5),
-      mk(1031, "done", [[5, 320, { Qalinlik: "150 mkm", Eni: "6 m", Rang: "Shaffof" }]], 96, { payment_method: "transfer", payment_label: PAYS.transfer }),
+      mk(1042, "production", [[1, 150, { Kod: "05", Eni: "2 m", Rang: "Oq" }], [4, 80, { Kod: "07", Eni: "2 m", Rang: "Ko'k" }]], 5),
+      mk(1031, "done", [[6, 320, { Kod: "03", Eni: "2 m", Rang: "Qora" }]], 96, { payment_method: "transfer", payment_label: PAYS.transfer }),
     ];
     let nextId = 1043;
     const wait = (v) => new Promise((r) => setTimeout(() => r(JSON.parse(JSON.stringify(v))), 180));
     const err = (m) => Promise.reject(Object.assign(new Error(m), { status: 400 }));
     function handle(method, path, body) {
       const [p, q] = path.split("?");
-      if (p === "/api/config") return wait({ brand: "Open Palma Plast", is_admin: true, statuses: LABELS, payments: PAYS, settings: { shop_open: "1", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Ulgurji xaridga chegirma", banner_text: "Hajm qancha katta bo'lsa — narx shuncha arzon", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0" } });
+      if (p === "/api/config") return wait({ brand: "Open Palma Plast", is_admin: true, statuses: LABELS, payments: PAYS, settings: { shop_open: "1", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Zavod narxida polietilen plyonka", banner_text: "Oq, ko'k va qora · 150 sm, 2 m, 6 m · ulgurji va chakana", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0" } });
       if (p === "/api/me" && method === "GET") return wait(me);
       if (p === "/api/me" && method === "PATCH") { Object.assign(me, body); return wait(me); }
       if (p === "/api/catalog" || p === "/api/admin/products" && method === "GET")
@@ -981,14 +977,14 @@
       if (p === "/api/admin/stats") {
         const ok = orders.filter((o) => o.status !== "cancelled");
         const today = ok.filter((o) => Date.now() - new Date(o.created_at) < 86400e3);
-        return wait({ today_orders: today.length, today_sum: today.reduce((s, o) => s + o.total, 0), month_orders: ok.length, month_sum: ok.reduce((s, o) => s + o.total, 0), active_orders: orders.filter((o) => ["new", "production", "ready", "delivering"].includes(o.status)).length, clients: 128 });
+        return wait({ today: { orders: today.length, sum: today.reduce((s, o) => s + o.total, 0) }, period: { orders: ok.length, sum: ok.reduce((s, o) => s + o.total, 0) }, active_orders: orders.filter((o) => ["new", "production", "ready", "delivering"].includes(o.status)).length, clients: 128 });
       }
       if (p === "/api/admin/orders") {
         const st = new URLSearchParams(q || "").get("status");
         let list = orders;
         if (st === "active") list = orders.filter((o) => ["new", "production", "ready", "delivering"].includes(o.status));
         else if (st) list = orders.filter((o) => o.status === st);
-        return wait(list);
+        return wait({ items: list, total: list.length });
       }
       m = p.match(/^\/api\/admin\/orders\/(\d+)\/status$/);
       if (m) { const o = orders.find((x) => x.id === +m[1]); o.status = body.status; o.status_label = LABELS[body.status]; return wait(o); }

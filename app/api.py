@@ -125,7 +125,10 @@ async def create_order(
             raise HTTPException(400, "Mahsulot topilmadi yoki sotuvda yo'q")
         if item.qty < (p.min_qty or 0):
             raise HTTPException(400, f"«{p.name}» uchun minimal miqdor: {p.min_qty:g} {p.unit}")
-        allowed = {"Qalinlik": p.thickness_options or [], "Eni": p.width_options or [], "Rang": p.color_options or []}
+        allowed = {
+            "Kod": p.code_options or [], "Qalinlik": p.thickness_options or [],
+            "Eni": p.width_options or [], "Rang": p.color_options or [],
+        }
         options = {k: v for k, v in item.options.items() if k in allowed and v in allowed[k]}
         gross, disc, total = calc_line(p, item.qty)
         subtotal += gross

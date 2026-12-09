@@ -1,66 +1,119 @@
-"""Bo'sh bazaga boshlang'ich kategoriya va mahsulotlarni qo'shadi.
-Narxlar namunaviy — admin paneldan o'zingiznikiga almashtiring."""
+"""Katalog: Palma Plast 777 polietilen plyonkalari.
+Narx 0 — "narx kelishiladi" (operator aytadi). Narxlarni admin paneldan kiriting."""
+import logging
+
 from sqlalchemy import func, select
 
+from . import store
 from .db import Session
-from .models import Category, Product
+from .models import Category, Product, Setting
 
-CATEGORIES = [
-    ("Paketlar", "🛍", [
-        dict(name="Mayka paket", description="Do'kon va bozorlar uchun mustahkam mayka paket. Ko'p qatlamli, yirtilmaydi.",
-             unit="kg", price=24000, min_qty=10, thickness_options=["15 mkm", "20 mkm", "30 mkm"],
-             width_options=["24×42 sm", "30×55 sm", "38×65 sm"], color_options=["Oq", "Qora", "Ko'k", "Sariq"],
-             wholesale_qty=100, wholesale_discount=5, is_popular=True),
-        dict(name="Fasovka paket", description="Oziq-ovqat mahsulotlarini qadoqlash uchun shaffof fasovka paketi.",
-             unit="kg", price=26000, min_qty=10, thickness_options=["8 mkm", "10 mkm", "12 mkm"],
-             width_options=["18×35 sm", "25×40 sm", "30×50 sm"], color_options=["Shaffof"],
-             wholesale_qty=100, wholesale_discount=5),
-        dict(name="Musor paketi (rulon)", description="Uy va ofis uchun mustahkam musor paketlari, rulonda.",
-             unit="rulon", price=9000, min_qty=20, thickness_options=["20 mkm", "35 mkm"],
-             width_options=["35 L", "60 L", "120 L"], color_options=["Qora", "Ko'k"],
-             wholesale_qty=200, wholesale_discount=7),
-    ]),
-    ("Stretch plyonka", "🎞", [
-        dict(name="Stretch plyonka (qo'lda)", description="Yuklarni o'rash va paletlash uchun yuqori cho'ziluvchan stretch plyonka.",
-             unit="rulon", price=85000, min_qty=1, thickness_options=["17 mkm", "20 mkm", "23 mkm"],
-             width_options=["50 sm"], color_options=["Shaffof", "Qora"],
-             wholesale_qty=30, wholesale_discount=6, is_popular=True),
-        dict(name="Stretch plyonka (mashina)", description="Avtomatik o'rash mashinalari uchun 300% gacha cho'ziladigan plyonka.",
-             unit="kg", price=21000, min_qty=50, thickness_options=["17 mkm", "20 mkm", "23 mkm"],
-             width_options=["50 sm"], color_options=["Shaffof"], wholesale_qty=500, wholesale_discount=5),
-    ]),
-    ("Issiqxona plyonkasi", "🌱", [
-        dict(name="Issiqxona plyonkasi (UV)", description="Quyosh nuriga chidamli, 2–3 mavsumga yetadigan UV-stabilizatorli plyonka.",
-             unit="kg", price=23000, min_qty=25, thickness_options=["100 mkm", "120 mkm", "150 mkm", "200 mkm"],
-             width_options=["3 m", "6 m", "12 m"], color_options=["Shaffof"],
-             wholesale_qty=300, wholesale_discount=6, is_popular=True),
-        dict(name="Mulcha plyonka", description="Begona o'tlarga qarshi va namlikni saqlash uchun qora mulcha plyonka.",
-             unit="kg", price=22000, min_qty=25, thickness_options=["30 mkm", "50 mkm"],
-             width_options=["1.2 m", "1.4 m"], color_options=["Qora", "Qora-oq"], wholesale_qty=300, wholesale_discount=5),
-    ]),
-    ("Texnik plyonka", "🧱", [
-        dict(name="Qurilish plyonkasi", description="Gidroizolyatsiya va qurilish ishlari uchun qalin texnik plyonka.",
-             unit="kg", price=17000, min_qty=25, thickness_options=["100 mkm", "150 mkm", "200 mkm"],
-             width_options=["3 m", "6 m"], color_options=["Qora", "Shaffof"], wholesale_qty=300, wholesale_discount=5),
-    ]),
-    ("Logotipli paket", "✨", [
-        dict(name="Logotipli mayka paket", description="Brendingiz logotipi bilan bosilgan paket (1–4 rang). "
-             "Buyurtmadan so'ng dizayner siz bilan bog'lanadi. Narx — 1 kg uchun, pechat bilan.",
-             unit="kg", price=34000, min_qty=100, thickness_options=["20 mkm", "30 mkm", "40 mkm"],
-             width_options=["30×55 sm", "38×65 sm", "45×75 sm"], color_options=["Oq", "Qora", "Rangli"],
-             wholesale_qty=500, wholesale_discount=8, is_popular=True),
-    ]),
+log = logging.getLogger("palma")
+
+CATALOG_VERSION = "2"
+CODES = ["01", "03", "04", "05", "06", "07", "08", "09"]
+
+COLORS = {
+    "oq": {
+        "category": ("Oq plyonka", "⚪"),
+        "name": "Oq polietilen plyonka",
+        "color": "Oq",
+        "image": "/assets/plyonka-oq.jpg",
+        "desc": (
+            "Palma Plast 777 oq (shaffof) polietilen plyonkasi — yorug'likni yaxshi o'tkazadi, "
+            "mustahkam va elastik. Issiqxona va parniklar, qurilish ishlari, mebel va mahsulotlarni "
+            "chang-namlikdan himoyalash hamda qadoqlash uchun mos.\n\n"
+            "• Material: polietilen (PE), birlamchi xomashyo\n"
+            "• Rulonda, zavod qadoqida\n"
+            "• Kodni tanlang — operator qalinlik va narxni aniqlashtiradi"
+        ),
+    },
+    "kok": {
+        "category": ("Ko'k plyonka", "🔵"),
+        "name": "Ko'k polietilen plyonka",
+        "color": "Ko'k",
+        "image": "/assets/plyonka-kok.jpg",
+        "desc": (
+            "Palma Plast 777 ko'k polietilen plyonkasi — yomg'ir, qor va changdan ishonchli himoya. "
+            "Tom va ayvonlarni yopish, qurilish materiallari va yuklarni o'rash, dala va omborlarda "
+            "mahsulotni saqlash uchun ideal.\n\n"
+            "• Material: polietilen (PE)\n"
+            "• Suv o'tkazmaydi, yirtilishga chidamli\n"
+            "• Kodni tanlang — operator qalinlik va narxni aniqlashtiradi"
+        ),
+    },
+    "qora": {
+        "category": ("Qora plyonka", "⚫"),
+        "name": "Qora polietilen plyonka",
+        "color": "Qora",
+        "image": "/assets/plyonka-qora.jpg",
+        "desc": (
+            "Palma Plast 777 qora polietilen plyonkasi — yorug'lik o'tkazmaydi. Mulcha sifatida "
+            "begona o'tlarga qarshi, tuproq namligini saqlash, poydevor va devorlar gidroizolyatsiyasi "
+            "hamda qurilish ishlari uchun.\n\n"
+            "• Material: polietilen (PE)\n"
+            "• Quyosh nuriga chidamli, suv o'tkazmaydi\n"
+            "• Kodni tanlang — operator qalinlik va narxni aniqlashtiradi"
+        ),
+    },
+}
+
+# (rang, eni, kodlar) — mavjud assortiment
+ITEMS = [
+    ("oq", "150 sm", CODES),
+    ("oq", "2 m", CODES),
+    ("oq", "6 m", CODES),
+    ("kok", "150 sm", CODES),
+    ("kok", "2 m", CODES),
+    ("kok", "6 m", CODES),
+    ("qora", "2 m", ["01", "02", "03", "04", "05", "06", "07", "08", "09"]),
 ]
 
 
+async def _create_catalog(s):
+    cats = {}
+    for i, key in enumerate(["oq", "kok", "qora"]):
+        name, icon = COLORS[key]["category"]
+        existing = await s.scalar(select(Category).where(Category.name == name))
+        cats[key] = existing or Category(name=name, icon=icon, sort=i)
+        cats[key].sort = i
+        s.add(cats[key])
+    await s.flush()
+    for i, (key, width, codes) in enumerate(ITEMS):
+        c = COLORS[key]
+        s.add(Product(
+            category_id=cats[key].id,
+            name=f"{c['name']} — {width}",
+            description=c["desc"],
+            image_url=c["image"],
+            unit="kg",
+            price=0,
+            min_qty=1,
+            code_options=list(codes),
+            width_options=[width],
+            color_options=[c["color"]],
+            thickness_options=[],
+            wholesale_qty=None,
+            wholesale_discount=0,
+            is_popular=width == "2 m",
+            is_active=True,
+            sort=i,
+        ))
+
+
 async def seed():
+    """Bo'sh bazaga katalog; eski namunaviy katalogni bir marta yangisiga almashtiradi."""
     async with Session() as s:
-        if await s.scalar(select(func.count(Category.id))):
+        row = await s.get(Setting, "catalog_version")
+        if row and row.value == CATALOG_VERSION:
             return
-        for sort, (name, icon, products) in enumerate(CATEGORIES):
-            cat = Category(name=name, icon=icon, sort=sort)
-            s.add(cat)
-            await s.flush()
-            for i, p in enumerate(products):
-                s.add(Product(category_id=cat.id, sort=i, **p))
+        has_products = await s.scalar(select(func.count(Product.id)))
+        if has_products:
+            # eski namunaviy mahsulotlar yashiriladi (buyurtmalar tarixi saqlanadi)
+            for p in (await s.scalars(select(Product))).all():
+                p.is_active = False
+            log.info("Eski namunaviy katalog yashirildi")
+        await _create_catalog(s)
         await s.commit()
+    await store.update({"catalog_version": CATALOG_VERSION})
+    log.info("Palma Plast 777 katalogi yuklandi")

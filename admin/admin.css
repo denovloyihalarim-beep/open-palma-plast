@@ -241,3 +241,6 @@ tbody tr.click:hover { background: var(--surface-2); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .upload .prev svg { width: 34px; height: 34px; }
 @media (max-width: 960px) { .page-head + div .search, #page .search { margin-left: 0 !important; width: 100% !important; } }
+
+.logo-img { object-fit: contain; background: #fff; border-radius: 10px; padding: 3px; display: block; }
+.login-card .logo-img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.12); }

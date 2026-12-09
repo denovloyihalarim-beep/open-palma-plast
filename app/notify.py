@@ -85,9 +85,12 @@ def order_text(o: Order, for_admin: bool) -> str:
         lines.append(f"📞 {escape(u.phone or '-')}" + (f"  @{escape(u.username)}" if u.username else ""))
         lines.append("")
     for i, it in enumerate(o.items, 1):
-        opts = ", ".join(escape(v) for v in (it.options or {}).values())
+        opts = ", ".join(escape(f"Kod {v}" if k == "Kod" else v) for k, v in (it.options or {}).items())
         lines.append(f"{i}. <b>{escape(it.product_name)}</b>" + (f" ({opts})" if opts else ""))
-        line = f"   {qty(it.qty)} {it.unit} × {money(it.unit_price)} = {money(it.total + it.discount)}"
+        if it.unit_price:
+            line = f"   {qty(it.qty)} {it.unit} × {money(it.unit_price)} = {money(it.total + it.discount)}"
+        else:
+            line = f"   {qty(it.qty)} {it.unit} — <i>narx kelishiladi</i>"
         if it.discount:
             line += f"  <i>(−{money(it.discount)})</i>"
         lines.append(line)
@@ -96,7 +99,10 @@ def order_text(o: Order, for_admin: bool) -> str:
         lines.append(f"Chegirma: −{money(o.discount)}")
     if o.delivery_fee:
         lines.append(f"Yetkazib berish: {money(o.delivery_fee)}")
-    lines.append(f"💰 <b>Jami: {money(o.total)}</b>")
+    if any(not it.unit_price for it in o.items):
+        lines.append(f"💰 <b>Jami: {money(o.total)}</b> + kelishiladigan narxlar" if o.total else "💰 <b>Narx operator tomonidan aytiladi</b>")
+    else:
+        lines.append(f"💰 <b>Jami: {money(o.total)}</b>")
     lines.append(f"💳 To'lov: {PAYMENT_METHODS.get(o.payment_method, o.payment_method)}")
     if o.delivery_type == "pickup":
         lines.append("🏭 Olib ketish (sexdan)")

@@ -255,6 +255,7 @@ class ProductIn(BaseModel):
     thickness_options: list[str] = Field(default_factory=list)
     width_options: list[str] = Field(default_factory=list)
     color_options: list[str] = Field(default_factory=list)
+    code_options: list[str] = Field(default_factory=list)
     wholesale_qty: float | None = Field(default=None, ge=0)
     wholesale_discount: int = Field(default=0, ge=0, le=90)
     is_popular: bool = False
