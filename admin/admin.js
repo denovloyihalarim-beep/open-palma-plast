@@ -1,4 +1,4 @@
-/* Open Palma Plast — Web admin panel */
+/* Palma Plast 777 — Web admin panel */
 (() => {
   "use strict";
   const root = document.getElementById("root");
@@ -68,7 +68,7 @@
   function renderLogin() {
     drawerRoot.innerHTML = "";
     root.innerHTML = `<div class="login"><form class="login-card" id="lf">
-      ${LOGO}<h1>Admin panel</h1><p>Open Palma Plast boshqaruv paneliga kirish</p>
+      ${LOGO}<h1>Admin panel</h1><p>Palma Plast 777 boshqaruv paneliga kirish</p>
       <div class="field"><label for="pw">Parol</label><input class="input" id="pw" type="password" autocomplete="current-password" required autofocus></div>
       <button class="btn lg block" style="margin-top:16px" id="lb">Kirish</button></form></div>`;
     document.getElementById("lf").addEventListener("submit", async (e) => {
@@ -96,7 +96,7 @@
   function shell() {
     root.innerHTML = `<div class="layout">
       <aside class="side" id="side">
-        <div class="side-brand">${LOGO}<div><b>Open Palma Plast</b><small>Boshqaruv paneli</small></div></div>
+        <div class="side-brand">${LOGO}<div><b>Palma Plast 777</b><small>Boshqaruv paneli</small></div></div>
         <nav class="nav" id="nav"></nav>
         <div class="side-foot">
           <a href="/" target="_blank" rel="noopener">${I.ext} Mini App'ni ochish</a>
@@ -105,7 +105,7 @@
       </aside>
       <div class="backdrop hidden" id="bd"></div>
       <main class="main">
-        <div class="topbar"><button class="icon-btn" id="burger" style="color:#fff">${I.menu}</button>${LOGO}<b>Open Palma Plast</b></div>
+        <div class="topbar"><button class="icon-btn" id="burger" style="color:#fff">${I.menu}</button>${LOGO}<b>Palma Plast 777</b></div>
         <div id="page"></div>
       </main></div>`;
     const side = document.getElementById("side"), bd = document.getElementById("bd");
@@ -528,10 +528,10 @@
         <label class="switch"><input type="checkbox" id="bb" checked><i></i>"Do'konni ochish" tugmasini qo'shish</label>
         <button class="btn lg" id="bs">${I.send} Hammaga yuborish</button>
       </div>
-      <div class="card card-pad"><div class="card-title">Ko'rinishi</div><div class="preview-msg" id="pv"><b>📢 Open Palma Plast</b>\n\n<span class="muted">Matn shu yerda ko'rinadi</span></div><div class="tg-btn" id="pvb">🛍 Do'konni ochish</div>
+      <div class="card card-pad"><div class="card-title">Ko'rinishi</div><div class="preview-msg" id="pv"><b>📢 Palma Plast 777</b>\n\n<span class="muted">Matn shu yerda ko'rinadi</span></div><div class="tg-btn" id="pvb">🛍 Do'konni ochish</div>
         <p class="muted sm">Xabar faqat bloklanmagan, ro'yxatdan o'tgan mijozlarga yuboriladi. Yakunlanganda bot sizga hisobot yuboradi.</p></div></div>`);
     const t = document.getElementById("bt");
-    t.oninput = () => { document.getElementById("bc").textContent = `${t.value.length} / 3500`; document.getElementById("pv").innerHTML = `<b>📢 Open Palma Plast</b>\n\n${t.value ? esc(t.value) : '<span class="muted">Matn shu yerda ko\'rinadi</span>'}`; };
+    t.oninput = () => { document.getElementById("bc").textContent = `${t.value.length} / 3500`; document.getElementById("pv").innerHTML = `<b>📢 Palma Plast 777</b>\n\n${t.value ? esc(t.value) : '<span class="muted">Matn shu yerda ko\'rinadi</span>'}`; };
     document.getElementById("bb").onchange = (e) => document.getElementById("pvb").classList.toggle("hidden", !e.target.checked);
     document.getElementById("bs").onclick = async () => {
       if (!t.value.trim()) return toast("Matnni yozing", true);

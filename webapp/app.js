@@ -1,4 +1,4 @@
-/* Open Palma Plast — Telegram Mini App */
+/* Palma Plast 777 — Telegram Mini App */
 (() => {
   "use strict";
 
@@ -246,7 +246,7 @@
       <header class="hero-head">
         <div class="brand-row">
           <div class="brand-logo">${LOGO_IMG}</div>
-          <div><div class="brand-title">Open Palma Plast</div><div class="brand-sub">Polietilen plyonka ishlab chiqaruvchisi</div></div>
+          <div><div class="brand-title">Palma Plast 777</div><div class="brand-sub">Polietilen plyonka ishlab chiqaruvchisi</div></div>
         </div>
         <div class="hello">${name ? `Salom, ${esc(name)} 👋 ` : ""}Bugun nima buyurtma qilamiz?</div>
       </header>
@@ -323,7 +323,7 @@
         <div class="price-big">${priceHtml(p, "/ 1")}</div>
         ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
         ${OPT_KEYS.map(([k, f]) => (p[f] || []).length ? `
-          <div class="opt-label">${k}</div>
+          <div class="opt-label">${{ Eni: "Razmer" }[k] || k}</div>
           <div class="opts">${p[f].map((v) => `<button class="opt ${draft.options[k] === v ? "active" : ""}" data-opt="${esc(k)}" data-val="${esc(v)}">${esc(v)}</button>`).join("")}</div>` : "").join("")}
         <div class="opt-label">Miqdor</div>
         <div class="qty-row">
@@ -959,7 +959,7 @@
     const err = (m) => Promise.reject(Object.assign(new Error(m), { status: 400 }));
     function handle(method, path, body) {
       const [p, q] = path.split("?");
-      if (p === "/api/config") return wait({ brand: "Open Palma Plast", is_admin: true, statuses: LABELS, payments: PAYS, settings: { shop_open: "1", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Zavod narxida polietilen plyonka", banner_text: "Oq, ko'k va qora · 150 sm, 2 m, 6 m · ulgurji va chakana", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0" } });
+      if (p === "/api/config") return wait({ brand: "Palma Plast 777", is_admin: true, statuses: LABELS, payments: PAYS, settings: { shop_open: "1", support_phone: "+998 90 000 00 00", support_username: "openpalma", working_hours: "Du–Sha, 09:00–18:00", pickup_address: "Toshkent, Sergeli sanoat zonasi", banner_title: "Zavod narxida polietilen plyonka", banner_text: "Oq, ko'k va qora · 150 sm, 2 m, 6 m · ulgurji va chakana", delivery_note: "Yetkazib berish narxi operator bilan kelishiladi", min_order_sum: "0" } });
       if (p === "/api/me" && method === "GET") return wait(me);
       if (p === "/api/me" && method === "PATCH") { Object.assign(me, body); return wait(me); }
       if (p === "/api/catalog" || p === "/api/admin/products" && method === "GET")

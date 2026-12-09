@@ -35,11 +35,12 @@ router = Router()
 private = F.chat.type == "private"
 money, fq = notify.money, notify.qty
 
-BTN_PRODUCTS = "🛍 Mahsulotlar"
+BTN_PRODUCTS = "📦 Mahsulotlar"
 BTN_CART = "🛒 Savat"
 BTN_ORDERS = "📋 Buyurtmalarim"
 BTN_CONTACT = "📞 Aloqa"
-BTN_CANCEL = "❌ Bekor qilish"
+BTN_CANCEL = "Bekor qilish"
+STEP_PROMPT = {"Eni": "Razmerni tanlang", "Rang": "Rangni tanlang", "Qalinlik": "Qalinlikni tanlang", "Kod": "Kodni tanlang"}
 
 
 class Shop(StatesGroup):
@@ -56,7 +57,7 @@ def main_menu() -> ReplyKeyboardMarkup:
         [KeyboardButton(text=BTN_ORDERS), KeyboardButton(text=BTN_CONTACT)],
     ]
     if WEBAPP_URL.startswith("https://"):
-        rows.append([KeyboardButton(text="🌐 Onlayn do'kon", web_app=WebAppInfo(url=WEBAPP_OPEN_URL))])
+        rows.append([KeyboardButton(text="🌐 Onlayn katalog", web_app=WebAppInfo(url=WEBAPP_OPEN_URL))])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, is_persistent=True)
 
 
@@ -109,12 +110,16 @@ def ordered(options: dict) -> dict:
     return {k: options[k] for k in ORDER if options.get(k)}
 
 
-def opt_text(options: dict) -> str:
-    return ", ".join(f"Kod {v}" if k == "Kod" else v for k, v in ordered(options or {}).items())
+def opt_text(options: dict, skip_color: bool = False) -> str:
+    return " · ".join(
+        f"Kod {v}" if k == "Kod" else v
+        for k, v in ordered(options or {}).items()
+        if not (skip_color and k == "Rang")
+    )
 
 
 def price_text(p: Product) -> str:
-    return f"{money(p.price)} / {p.unit}" if p.price else "kelishiladi"
+    return f"{money(p.price)} / {p.unit}" if p.price else "operator bilan kelishiladi"
 
 
 def option_steps(p: Product) -> list[tuple[str, list[str]]]:
@@ -169,12 +174,12 @@ async def categories_view(state: FSMContext):
         active = set((await s.scalars(select(Product.category_id).where(Product.is_active.is_(True)))).all())
     cats = [c for c in cats if c.id in active]
     cart = await get_cart(state)
-    rows = chunk([(f"{c.icon} {c.name}", f"c:{c.id}") for c in cats], 2)
+    rows = [[(f"{c.icon}  {c.name}", f"c:{c.id}")] for c in cats]
     if cart:
-        rows.append([(f"🛒 Savat ({len(cart)})", "cart")])
-    text = "🛍 <b>Mahsulotlar</b>\n\nKerakli turini tanlang 👇"
+        rows.append([(f"🛒 Savat · {len(cart)}", "cart")])
+    text = "<b>Mahsulotlar</b>\nPolietilen plyonka turini tanlang."
     if store.get("shop_open") != "1":
-        text += f"\n\n⏸ <i>{escape(store.get('closed_text'))}</i>"
+        text += f"\n\n<i>{escape(store.get('closed_text'))}</i>"
     return text, ikb(rows)
 
 
@@ -185,9 +190,10 @@ async def show_categories(message: Message, state: FSMContext):
 
 async def send_home(message: Message, state: FSMContext, user: User):
     """/start dan keyin: asosiy menyu + mahsulot tugmalari."""
+    first = (user.full_name or "").split()[0] if user.full_name else ""
     await message.answer(
-        f"👋 Xush kelibsiz, <b>{escape(user.full_name or '')}</b>!\n"
-        f"{escape(store.get('welcome_text'))}",
+        f"Assalomu alaykum{', ' + escape(first) if first else ''}.\n"
+        "<b>Palma Plast 777</b> — polietilen plyonka ishlab chiqaruvchisi.",
         reply_markup=main_menu(),
     )
     await show_categories(message, state)
@@ -227,9 +233,14 @@ async def cb_category(call: CallbackQuery, state: FSMContext):
     if not cat or not prods:
         await call.answer("Bu bo'limda hozircha mahsulot yo'q", show_alert=True)
         return
+    if len(prods) == 1:  # bitta mahsulot — to'g'ridan-to'g'ri razmer tanlashga
+        p = prods[0]
+        await call.answer()
+        await next_step(call, state, p, {"pid": p.id, "opts": fixed_options(p), "step": 0}, first=True)
+        return
     rows = [[(f"{p.name}" + ("" if not p.price else f" · {money(p.price)}"), f"p:{p.id}")] for p in prods]
-    rows.append([("⬅️ Orqaga", "cats")])
-    text = f"{cat.icon} <b>{escape(cat.name)}</b>\n\nMahsulotni tanlang 👇"
+    rows.append([("← Orqaga", "cats")])
+    text = f"<b>{escape(cat.name)}</b>\nMahsulotni tanlang."
     if call.message.photo:
         await drop(call)
         await call.message.answer(text, reply_markup=ikb(rows))
@@ -241,16 +252,17 @@ async def cb_category(call: CallbackQuery, state: FSMContext):
 # ---------- Mahsulot va variantlar ----------
 
 def product_caption(p: Product, chosen: dict, prompt: str) -> str:
-    lines = [f"<b>{escape(p.name)}</b>", f"💰 Narx: <b>{price_text(p)}</b>"]
+    lines = [f"<b>{escape(p.name)}</b>", f"Narx: {price_text(p)}"]
     if p.min_qty and p.min_qty > 1:
-        lines.append(f"📦 Minimal buyurtma: {fq(p.min_qty)} {p.unit}")
+        lines.append(f"Minimal buyurtma: {fq(p.min_qty)} {p.unit}")
     if p.wholesale_qty and p.wholesale_discount:
-        lines.append(f"🏷 {fq(p.wholesale_qty)} {p.unit} dan: −{p.wholesale_discount}%")
+        lines.append(f"Ulgurji: {fq(p.wholesale_qty)} {p.unit} dan −{p.wholesale_discount}%")
     desc = (p.description or "").strip()
     if desc:
         lines += ["", escape(desc[:600])]
-    if chosen:
-        lines += ["", "✅ Tanlandi: <b>" + escape(opt_text(chosen)) + "</b>"]
+    picked = opt_text(chosen, skip_color=True)
+    if picked:
+        lines += ["", f"Tanlandi: <b>{escape(picked)}</b>"]
     lines += ["", prompt]
     return "\n".join(lines)[:1024]
 
@@ -260,14 +272,14 @@ async def next_step(call: CallbackQuery, state: FSMContext, p: Product, pending:
     step = pending["step"]
     if step < len(steps):
         label, values = steps[step]
-        rows = chunk([(v, f"o:{i}") for i, v in enumerate(values)], 4)
-        rows.append([("⬅️ Orqaga", f"c:{p.category_id}")])
-        text = product_caption(p, pending["opts"], f"👇 <b>{label}</b>ni tanlang:")
+        rows = chunk([(v, f"o:{i}") for i, v in enumerate(values)], 3)
+        rows.append([("← Orqaga", "cats")])
+        text = product_caption(p, pending["opts"], f"<b>{STEP_PROMPT.get(label, label + 'ni tanlang')}</b>")
     else:
         rows = chunk([(f"{fq(v)} {p.unit}", f"q:{fq(v)}") for v in qty_presets(p)], 3)
-        rows.append([("✍️ Boshqa miqdor", "qx")])
-        rows.append([("⬅️ Orqaga", f"c:{p.category_id}")])
-        text = product_caption(p, pending["opts"], "👇 <b>Miqdorni</b> tanlang:")
+        rows.append([("Boshqa miqdor", "qx")])
+        rows.append([("← Orqaga", "cats" if not option_steps(p) else f"p:{p.id}")])
+        text = product_caption(p, pending["opts"], "<b>Miqdorni tanlang</b>")
     kb = ikb(rows)
     await state.update_data(pending=pending)
     if first:
@@ -292,7 +304,7 @@ async def cb_product(call: CallbackQuery, state: FSMContext):
         await call.answer("Mahsulot sotuvda yo'q", show_alert=True)
         return
     await call.answer()
-    await next_step(call, state, p, {"pid": p.id, "opts": fixed_options(p), "step": 0}, first=True)
+    await next_step(call, state, p, {"pid": p.id, "opts": fixed_options(p), "step": 0}, first=not call.message.photo)
 
 
 async def load_pending(call: CallbackQuery, state: FSMContext) -> tuple[Product, dict] | tuple[None, None]:
@@ -323,7 +335,7 @@ async def cb_option(call: CallbackQuery, state: FSMContext):
         return
     pending["opts"][label] = values[idx]
     pending["step"] += 1
-    await call.answer(f"{label}: {values[idx]}")
+    await call.answer(values[idx])
     await next_step(call, state, p, pending)
 
 
@@ -343,13 +355,13 @@ async def add_to_cart(state: FSMContext, p: Product, opts: dict, q: float) -> li
 
 def added_text(p: Product, opts: dict, q: float, cart: list) -> tuple[str, InlineKeyboardMarkup]:
     _, _, total = calc_line(p, q)
-    line = f"✅ <b>Savatga qo'shildi</b>\n\n{escape(p.name)}"
-    if opts:
-        line += f"\n{escape(opt_text(opts))}"
-    line += f"\n{fq(q)} {p.unit}" + (f" = {money(total)}" if p.price else " · narx kelishiladi")
+    details = " · ".join(x for x in [opt_text(opts, skip_color=True), f"{fq(q)} {p.unit}"] if x)
+    line = f"✓ <b>Savatga qo'shildi</b>\n\n{escape(p.name)}\n{escape(details)}"
+    if p.price:
+        line += f"\nSumma: {money(total)}"
     kb = ikb([
-        [(f"🛒 Savat ({len(cart)}) · Buyurtma berish", "cart")],
-        [("➕ Yana mahsulot qo'shish", "cats")],
+        [(f"Buyurtma berish · {len(cart)}", "cart")],
+        [("Yana mahsulot qo'shish", "cats")],
     ])
     return line, kb
 
@@ -366,7 +378,7 @@ async def cb_qty(call: CallbackQuery, state: FSMContext):
     cart = await add_to_cart(state, p, pending["opts"], q)
     text, kb = added_text(p, pending["opts"], q, cart)
     await edit(call, text, kb)
-    await call.answer("Savatga qo'shildi ✅")
+    await call.answer("Savatga qo'shildi")
 
 
 @router.callback_query(F.data == "qx")
@@ -377,7 +389,8 @@ async def cb_qty_custom(call: CallbackQuery, state: FSMContext):
     await state.set_state(Shop.qty)
     await call.answer()
     hint = f" (kamida {fq(p.min_qty)})" if p.min_qty else ""
-    await call.message.answer(f"✍️ Miqdorni <b>{p.unit}</b>da yozing{hint}.\nMasalan: <code>350</code>")
+    unit = "kilogramm" if p.unit == "kg" else p.unit
+    await call.message.answer(f"Miqdorni {unit}da kiriting{hint}.\nMasalan: 350")
 
 
 @router.message(Shop.qty, F.text)
@@ -392,13 +405,13 @@ async def on_qty_text(message: Message, state: FSMContext):
     try:
         q = round(float(message.text.replace(",", ".").replace(" ", "").lower().removesuffix(p.unit)), 2)
     except ValueError:
-        await message.answer("Faqat raqam yozing. Masalan: <code>350</code>")
+        await message.answer("Iltimos, faqat raqam kiriting. Masalan: 350")
         return
     if q <= 0 or q > 1_000_000:
-        await message.answer("Miqdor noto'g'ri. Qayta yozing.")
+        await message.answer("Miqdor noto'g'ri. Qaytadan kiriting.")
         return
     if p.min_qty and q < p.min_qty:
-        await message.answer(f"Minimal miqdor: {fq(p.min_qty)} {p.unit}. Qayta yozing.")
+        await message.answer(f"Minimal miqdor — {fq(p.min_qty)} {p.unit}. Qaytadan kiriting.")
         return
     await state.set_state(None)
     cart = await add_to_cart(state, p, pending["opts"], q)
@@ -411,10 +424,10 @@ async def on_qty_text(message: Message, state: FSMContext):
 async def cart_view(state: FSMContext) -> tuple[str, InlineKeyboardMarkup]:
     cart = await get_cart(state)
     if not cart:
-        return "🛒 Savatingiz bo'sh.\n\nMahsulot tanlash uchun pastdagi tugmani bosing 👇", ikb([[("🛍 Mahsulotlar", "cats")]])
+        return "<b>Savat</b>\nSavatingiz hozircha bo'sh.", ikb([[("Mahsulotlarni ko'rish", "cats")]])
     async with Session() as s:
         prods = {p.id: p for p in (await s.scalars(select(Product).where(Product.id.in_({i["product_id"] for i in cart})))).all()}
-    lines = ["🛒 <b>Savat</b>", ""]
+    lines = ["<b>Savat</b>", ""]
     total = 0
     neg = False
     rows = []
@@ -428,20 +441,19 @@ async def cart_view(state: FSMContext) -> tuple[str, InlineKeyboardMarkup]:
         _, _, t = calc_line(p, it["qty"])
         total += t
         neg = neg or not p.price
-        lines.append(f"<b>{n}. {escape(p.name)}</b>")
-        if it["options"]:
-            lines.append(f"   {escape(opt_text(it['options']))}")
-        lines.append(f"   {fq(it['qty'])} {p.unit} · " + (money(t) if p.price else "narx kelishiladi"))
-        rows.append([(f"❌ {n}. {p.name[:28]}", f"rm:{n - 1}")])
+        details = " · ".join(x for x in [opt_text(it["options"], skip_color=True), f"{fq(it['qty'])} {p.unit}"] if x)
+        lines.append(f"{n}. <b>{escape(p.name)}</b>")
+        lines.append(f"     {escape(details)}" + (f" · {money(t)}" if p.price else ""))
+        rows.append([(f"✕  {n}. {p.name[:22]} · {opt_text(it['options'], skip_color=True)}", f"rm:{n - 1}")])
     if len(valid) != len(cart):
         await set_cart(state, valid)
     lines.append("")
     if total:
-        lines.append(f"💰 <b>Jami: {money(total)}</b>" + (" + kelishiladigan narxlar" if neg else ""))
+        lines.append(f"Jami: <b>{money(total)}</b>" + (" (qolgan narxlar operator bilan kelishiladi)" if neg else ""))
     else:
-        lines.append("💰 <b>Narxni operator aytadi</b>")
-    rows.append([("✅ Buyurtma berish", "co")])
-    rows.append([("➕ Mahsulot qo'shish", "cats"), ("🗑 Tozalash", "clr")])
+        lines.append("<i>Narx operator tomonidan tasdiqlanadi.</i>")
+    rows.append([("Buyurtma berish", "co")])
+    rows.append([("Mahsulot qo'shish", "cats"), ("Tozalash", "clr")])
     return "\n".join(lines), ikb(rows)
 
 
@@ -499,8 +511,8 @@ async def cb_checkout(call: CallbackQuery, state: FSMContext):
     await state.update_data(co={})
     await call.answer()
     await call.message.answer(
-        "📦 <b>Buyurtmani qanday olasiz?</b>",
-        reply_markup=ikb([[("🚚 Yetkazib berish", "dt:delivery"), ("🏭 Olib ketish", "dt:pickup")]]),
+        "<b>Qabul qilish usuli</b>\nBuyurtmani qanday olasiz?",
+        reply_markup=ikb([[("Yetkazib berish", "dt:delivery"), ("Olib ketish (sexdan)", "dt:pickup")]]),
     )
 
 
@@ -514,10 +526,10 @@ async def cb_delivery_type(call: CallbackQuery, state: FSMContext):
     await call.answer()
     if dt == "pickup":
         addr = store.get("pickup_address")
-        await edit(call, "🏭 <b>Olib ketish</b>" + (f"\n{escape(addr)}" if addr else ""), None)
+        await edit(call, "Qabul qilish: <b>olib ketish</b>" + (f"\n{escape(addr)}" if addr else ""), None)
         await ask_payment(call.message, state)
         return
-    await edit(call, "🚚 <b>Yetkazib berish</b>", None)
+    await edit(call, "Qabul qilish: <b>yetkazib berish</b>", None)
     user = await registered_user(call.from_user.id)
     rows = [[KeyboardButton(text="📍 Lokatsiyani yuborish", request_location=True)]]
     if user and user.address:
@@ -525,7 +537,7 @@ async def cb_delivery_type(call: CallbackQuery, state: FSMContext):
     rows.append([KeyboardButton(text=BTN_CANCEL)])
     await state.set_state(Shop.address)
     await call.message.answer(
-        "📍 Manzilni yozing yoki lokatsiya yuboring.\n<i>Masalan: Denov tumani, Navbahor ko'chasi 12</i>",
+        "<b>Yetkazib berish manzili</b>\nManzilni kiriting yoki lokatsiyani yuboring.\n<i>Masalan: Denov tumani, Navbahor ko'chasi 12</i>",
         reply_markup=ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, one_time_keyboard=True),
     )
 
@@ -535,7 +547,7 @@ async def cb_delivery_type(call: CallbackQuery, state: FSMContext):
 async def on_checkout_cancel(message: Message, state: FSMContext):
     await state.set_state(None)
     await state.update_data(co=None)
-    await message.answer("Rasmiylashtirish bekor qilindi. Savat saqlanib qoldi.", reply_markup=main_menu())
+    await message.answer("Rasmiylashtirish bekor qilindi. Savatdagi mahsulotlar saqlanib qoldi.", reply_markup=main_menu())
 
 
 @router.message(Shop.address, F.location)
@@ -544,7 +556,7 @@ async def on_location(message: Message, state: FSMContext):
     co.update(lat=message.location.latitude, lon=message.location.longitude, address=co.get("address") or "Lokatsiya bo'yicha")
     await state.update_data(co=co)
     await state.set_state(None)
-    await message.answer("✅ Lokatsiya qabul qilindi.", reply_markup=main_menu())
+    await message.answer("Lokatsiya qabul qilindi.", reply_markup=main_menu())
     await ask_payment(message, state)
 
 
@@ -555,20 +567,21 @@ async def on_address(message: Message, state: FSMContext):
         user = await registered_user(message.from_user.id)
         text = (user.address if user else "") or text[2:].strip()
     if len(text) < 5 or text.startswith("/"):
-        await message.answer("Manzilni to'liqroq yozing (tuman, ko'cha, uy) yoki lokatsiya yuboring.")
+        await message.answer("Manzilni to'liqroq kiriting (tuman, ko'cha, uy) yoki lokatsiyani yuboring.")
         return
     co = (await state.get_data()).get("co") or {}
     co["address"] = text[:255]
     await state.update_data(co=co)
     await state.set_state(None)
-    await message.answer("✅ Manzil qabul qilindi.", reply_markup=main_menu())
+    await message.answer("Manzil qabul qilindi.", reply_markup=main_menu())
     await ask_payment(message, state)
 
 
 async def ask_payment(message: Message, state: FSMContext):
     pays = enabled_payments()
-    rows = chunk([(PAYMENT_METHODS[p], f"pay:{p}") for p in pays], 2)
-    await message.answer("💳 <b>To'lov usulini tanlang:</b>", reply_markup=ikb(rows))
+    labels = {"cash": "Naqd", "click": "Click", "payme": "Payme", "transfer": "Pul o'tkazma"}
+    rows = chunk([(labels.get(p, PAYMENT_METHODS[p]), f"pay:{p}") for p in pays], 2)
+    await message.answer("<b>To'lov usuli</b>\nQulay usulni tanlang.", reply_markup=ikb(rows))
 
 
 @router.callback_query(F.data.startswith("pay:"))
@@ -580,19 +593,19 @@ async def cb_payment(call: CallbackQuery, state: FSMContext):
     co = (await state.get_data()).get("co") or {}
     co["payment_method"] = m
     await state.update_data(co=co)
-    await edit(call, f"💳 To'lov: <b>{PAYMENT_METHODS[m]}</b>", None)
+    await edit(call, f"To'lov: <b>{PAYMENT_METHODS[m]}</b>", None)
     await call.answer()
     await state.set_state(Shop.comment)
     await call.message.answer(
-        "💬 Qo'shimcha izoh bormi? Yozing yoki o'tkazib yuboring.\n<i>Masalan: ertaga ertalab olib kelinsin</i>",
-        reply_markup=ikb([[("⏭ Izohsiz davom etish", "cmt:skip")]]),
+        "<b>Izoh</b> (ixtiyoriy)\nQo'shimcha ma'lumot bo'lsa, yozib qoldiring.\n<i>Masalan: yetkazib berish vaqti, mo'ljal</i>",
+        reply_markup=ikb([[("Izohsiz davom etish", "cmt:skip")]]),
     )
 
 
 @router.callback_query(F.data == "cmt:skip")
 async def cb_skip_comment(call: CallbackQuery, state: FSMContext):
     await state.set_state(None)
-    await edit(call, "💬 Izoh: —", None)
+    await edit(call, "Izoh: —", None)
     await call.answer()
     await show_confirm(call.message, state, call.from_user.id)
 
@@ -610,18 +623,19 @@ async def show_confirm(message: Message, state: FSMContext, tg_id: int):
     data = await state.get_data()
     co = data.get("co") or {}
     cart_text, _ = await cart_view(state)
-    body = cart_text.replace("🛒 <b>Savat</b>", "🧾 <b>Buyurtmangizni tekshiring</b>", 1)
+    body = cart_text.replace("<b>Savat</b>", "<b>Buyurtmani tasdiqlang</b>", 1)
+    pay_labels = {"cash": "naqd", "click": "Click", "payme": "Payme", "transfer": "pul o'tkazma"}
     lines = [body, ""]
     if co.get("delivery_type") == "pickup":
-        lines.append("🏭 Olib ketish (sexdan)")
+        lines.append("Qabul qilish: olib ketish (sexdan)")
     else:
-        lines.append(f"🚚 Yetkazish: {escape(co.get('address') or '')}")
-    lines.append(f"💳 To'lov: {PAYMENT_METHODS.get(co.get('payment_method'), '-')}")
+        lines.append(f"Yetkazib berish: {escape(co.get('address') or '')}")
+    lines.append(f"To'lov: {pay_labels.get(co.get('payment_method'), '-')}")
     if co.get("comment"):
-        lines.append(f"💬 {escape(co['comment'])}")
+        lines.append(f"Izoh: {escape(co['comment'])}")
     await message.answer(
         "\n".join(lines)[:4000],
-        reply_markup=ikb([[("✅ Tasdiqlash", "conf:yes")], [("✏️ O'zgartirish", "cart"), ("❌ Bekor qilish", "conf:no")]]),
+        reply_markup=ikb([[("✓ Tasdiqlash", "conf:yes")], [("O'zgartirish", "cart"), ("Bekor qilish", "conf:no")]]),
     )
 
 
@@ -629,7 +643,7 @@ async def show_confirm(message: Message, state: FSMContext, tg_id: int):
 async def cb_confirm(call: CallbackQuery, state: FSMContext):
     if call.data == "conf:no":
         await state.update_data(co=None)
-        await edit(call, "❌ Buyurtma bekor qilindi. Savat saqlanib qoldi.", ikb([[("🛒 Savat", "cart")]]))
+        await edit(call, "Buyurtma bekor qilindi. Savatdagi mahsulotlar saqlanib qoldi.", ikb([[("Savatni ochish", "cart")]]))
         await call.answer()
         return
     user = await ensure_user(call)
@@ -655,12 +669,13 @@ async def cb_confirm(call: CallbackQuery, state: FSMContext):
         await call.message.edit_reply_markup(reply_markup=None)
     except Exception:  # noqa: BLE001
         pass
-    await call.answer("Buyurtma qabul qilindi ✅")
+    await call.answer("Buyurtma qabul qilindi")
     await call.message.answer(
-        f"🎉 <b>Buyurtma #{order.id} qabul qilindi!</b>\n\n"
-        "Operatorimiz tez orada siz bilan bog'lanadi"
-        + (" va narxni aytadi." if any(not i.unit_price for i in order.items) else ".")
-        + "\nHolat o'zgarganda shu yerda xabar beramiz.",
+        f"✓ <b>Buyurtma №{order.id} qabul qilindi</b>\n\n"
+        "Menejerimiz tez orada siz bilan bog'lanib, "
+        + ("narx va yetkazib berish vaqtini tasdiqlaydi." if any(not i.unit_price for i in order.items)
+           else "yetkazib berish vaqtini tasdiqlaydi.")
+        + "\nBuyurtma holati o'zgarganda shu yerda xabar beramiz.",
         reply_markup=main_menu(),
     )
     try:
@@ -685,15 +700,16 @@ async def on_orders(message: Message, state: FSMContext):
             )
         ).all()
     if not orders:
-        await message.answer("Sizda hali buyurtmalar yo'q.", reply_markup=ikb([[("🛍 Mahsulotlar", "cats")]]))
+        await message.answer("<b>Buyurtmalarim</b>\nSizda hali buyurtmalar yo'q.", reply_markup=ikb([[("Mahsulotlarni ko'rish", "cats")]]))
         return
-    lines = ["📋 <b>Oxirgi buyurtmalaringiz</b>", ""]
+    lines = ["<b>Buyurtmalarim</b>", ""]
     for o in orders:
-        lines.append(f"<b>#{o.id}</b> · {notify.local(o.created_at):%d.%m.%Y} · {ORDER_STATUSES.get(o.status, o.status)}")
+        status = ORDER_STATUSES.get(o.status, o.status).split(" ", 1)[-1]
+        lines.append(f"<b>№{o.id}</b> · {notify.local(o.created_at):%d.%m.%Y} · {status}")
         for it in o.items:
-            extra = f" ({escape(opt_text(it.options))})" if it.options else ""
-            lines.append(f"   • {escape(it.product_name)}{extra} — {fq(it.qty)} {it.unit}")
-        lines.append(f"   💰 {money(o.total) if o.total else 'narx kelishiladi'}")
+            details = " · ".join(x for x in [opt_text(it.options, skip_color=True), f"{fq(it.qty)} {it.unit}"] if x)
+            lines.append(f"     {escape(it.product_name)} · {escape(details)}")
+        lines.append(f"     Summa: {money(o.total) if o.total else 'operator bilan kelishiladi'}")
         lines.append("")
     await message.answer("\n".join(lines))
 
@@ -701,11 +717,11 @@ async def on_orders(message: Message, state: FSMContext):
 @router.message(private, F.text == BTN_CONTACT)
 async def on_contact(message: Message, state: FSMContext):
     await state.set_state(None)
-    lines = ["📞 <b>Biz bilan bog'lanish</b>", "", f"Telefon: <b>{escape(store.get('support_phone'))}</b>"]
+    lines = ["<b>Aloqa</b>", "", f"Telefon: {escape(store.get('support_phone'))}"]
     if store.get("support_username"):
         lines.append(f"Telegram: @{escape(store.get('support_username').lstrip('@'))}")
     if store.get("working_hours"):
-        lines.append(f"🕘 Ish vaqti: {escape(store.get('working_hours'))}")
+        lines.append(f"Ish vaqti: {escape(store.get('working_hours'))}")
     if store.get("pickup_address"):
-        lines.append(f"🏭 {escape(store.get('pickup_address'))}")
+        lines.append(f"Manzil: {escape(store.get('pickup_address'))}")
     await message.answer("\n".join(lines))

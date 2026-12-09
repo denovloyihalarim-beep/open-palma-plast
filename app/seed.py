@@ -10,8 +10,7 @@ from .models import Category, Product, Setting
 
 log = logging.getLogger("palma")
 
-CATALOG_VERSION = "2"
-CODES = ["01", "03", "04", "05", "06", "07", "08", "09"]
+CATALOG_VERSION = "3"
 
 COLORS = {
     "oq": {
@@ -25,7 +24,7 @@ COLORS = {
             "chang-namlikdan himoyalash hamda qadoqlash uchun mos.\n\n"
             "• Material: polietilen (PE), birlamchi xomashyo\n"
             "• Rulonda, zavod qadoqida\n"
-            "• Kodni tanlang — operator qalinlik va narxni aniqlashtiradi"
+            "• Razmerlar: {sizes}"
         ),
     },
     "kok": {
@@ -39,7 +38,7 @@ COLORS = {
             "mahsulotni saqlash uchun ideal.\n\n"
             "• Material: polietilen (PE)\n"
             "• Suv o'tkazmaydi, yirtilishga chidamli\n"
-            "• Kodni tanlang — operator qalinlik va narxni aniqlashtiradi"
+            "• Razmerlar: {sizes}"
         ),
     },
     "qora": {
@@ -53,20 +52,16 @@ COLORS = {
             "hamda qurilish ishlari uchun.\n\n"
             "• Material: polietilen (PE)\n"
             "• Quyosh nuriga chidamli, suv o'tkazmaydi\n"
-            "• Kodni tanlang — operator qalinlik va narxni aniqlashtiradi"
+            "• Razmerlar: {sizes}"
         ),
     },
 }
 
-# (rang, eni, kodlar) — mavjud assortiment
+# (rang, razmerlar) — har rang bitta mahsulot, mijoz razmerni tanlaydi
 ITEMS = [
-    ("oq", "150 sm", CODES),
-    ("oq", "2 m", CODES),
-    ("oq", "6 m", CODES),
-    ("kok", "150 sm", CODES),
-    ("kok", "2 m", CODES),
-    ("kok", "6 m", CODES),
-    ("qora", "2 m", ["01", "02", "03", "04", "05", "06", "07", "08", "09"]),
+    ("oq", ["150 sm", "2 m", "6 m"]),
+    ("kok", ["150 sm", "2 m", "6 m"]),
+    ("qora", ["2 m"]),
 ]
 
 
@@ -79,23 +74,23 @@ async def _create_catalog(s):
         cats[key].sort = i
         s.add(cats[key])
     await s.flush()
-    for i, (key, width, codes) in enumerate(ITEMS):
+    for i, (key, widths) in enumerate(ITEMS):
         c = COLORS[key]
         s.add(Product(
             category_id=cats[key].id,
-            name=f"{c['name']} — {width}",
-            description=c["desc"],
+            name=c["name"],
+            description=c["desc"].format(sizes=", ".join(widths)),
             image_url=c["image"],
             unit="kg",
             price=0,
             min_qty=1,
-            code_options=list(codes),
-            width_options=[width],
+            code_options=[],
+            width_options=list(widths),
             color_options=[c["color"]],
             thickness_options=[],
             wholesale_qty=None,
             wholesale_discount=0,
-            is_popular=width == "2 m",
+            is_popular=True,
             is_active=True,
             sort=i,
         ))
@@ -112,7 +107,7 @@ async def seed():
             # eski namunaviy mahsulotlar yashiriladi (buyurtmalar tarixi saqlanadi)
             for p in (await s.scalars(select(Product))).all():
                 p.is_active = False
-            log.info("Eski namunaviy katalog yashirildi")
+            log.info("Oldingi katalog yashirildi (buyurtmalar tarixi saqlanadi)")
         await _create_catalog(s)
         await s.commit()
     await store.update({"catalog_version": CATALOG_VERSION})

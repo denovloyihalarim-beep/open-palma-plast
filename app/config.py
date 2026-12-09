@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-BRAND = "Open Palma Plast"
+BRAND = "Palma Plast 777"
 
 # Telegram bot tokeni (@BotFather dan olinadi)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()

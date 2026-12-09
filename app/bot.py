@@ -28,7 +28,7 @@ from sqlalchemy.orm import selectinload
 
 from . import notify, shop, store
 from .auth import check_password
-from .config import BOT_TOKEN, BRAND, WEBAPP_OPEN_URL, WEBAPP_URL
+from .config import BOT_TOKEN, WEBAPP_OPEN_URL, WEBAPP_URL
 from .db import Session
 from .models import ORDER_STATUSES, Order, User
 
@@ -69,19 +69,19 @@ def admin_kb() -> InlineKeyboardMarkup:
 
 
 phone_kb = ReplyKeyboardMarkup(
-    keyboard=[[KeyboardButton(text="📱 Raqamni yuborish", request_contact=True)]],
+    keyboard=[[KeyboardButton(text="📱 Telefon raqamni yuborish", request_contact=True)]],
     resize_keyboard=True,
     one_time_keyboard=True,
 )
 
 type_kb = InlineKeyboardMarkup(
     inline_keyboard=[
-        [InlineKeyboardButton(text="👤 Jismoniy shaxs", callback_data="type:person")],
-        [InlineKeyboardButton(text="🏢 Tadbirkor / Kompaniya", callback_data="type:company")],
+        [InlineKeyboardButton(text="Jismoniy shaxs", callback_data="type:person")],
+        [InlineKeyboardButton(text="Yuridik shaxs / tadbirkor", callback_data="type:company")],
     ]
 )
 
-skip_kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⏭ O'tkazib yuborish", callback_data="inn:skip")]])
+skip_kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="O'tkazib yuborish", callback_data="inn:skip")]])
 
 
 async def get_or_create_user(tg) -> User:
@@ -109,7 +109,7 @@ async def finish_registration(target: Message, state: FSMContext, user_tg_id: in
         await s.commit()
     await state.clear()
     await target.answer(
-        "🎉 <b>Ro'yxatdan o'tdingiz!</b>\n\nEndi mahsulotni tanlab, shu yerning o'zida buyurtma berishingiz mumkin.",
+        "✓ <b>Ro'yxatdan o'tish yakunlandi</b>\nEndi mahsulotni tanlab, shu yerda buyurtma berishingiz mumkin.",
         reply_markup=shop.main_menu(),
     )
     await shop.show_categories(target, state)
@@ -133,39 +133,39 @@ async def cmd_start(message: Message, state: FSMContext):
         return
     await state.clear()
     await message.answer(
-        f"👋 <b>{BRAND}</b>ga xush kelibsiz!\n\n{escape(store.get('welcome_text'))}\n"
-        "Buyurtma berish uchun qisqa ro'yxatdan o'ting (1 daqiqa)."
+        "<b>Palma Plast 777</b>\nPolietilen plyonka ishlab chiqaruvchisi\n\n"
+        "Buyurtma berish uchun ro'yxatdan o'ting. Bu bir daqiqa vaqt oladi."
     )
-    await message.answer("1️⃣ Telefon raqamingizni yuboring:", reply_markup=phone_kb)
+    await message.answer("<b>1/3</b> · Telefon raqamingizni yuboring.", reply_markup=phone_kb)
     await state.set_state(Reg.phone)
 
 
 @router.message(Reg.phone, F.contact)
 async def reg_phone(message: Message, state: FSMContext):
     if message.contact.user_id != message.from_user.id:
-        await message.answer("Iltimos, <b>o'zingizning</b> raqamingizni tugma orqali yuboring.", reply_markup=phone_kb)
+        await message.answer("Iltimos, o'zingizning raqamingizni tugma orqali yuboring.", reply_markup=phone_kb)
         return
     phone = message.contact.phone_number
     if not phone.startswith("+"):
         phone = "+" + phone
     await state.update_data(phone=phone)
-    await message.answer("2️⃣ Ism va familiyangizni yozing:", reply_markup=ReplyKeyboardRemove())
+    await message.answer("<b>2/3</b> · Ism va familiyangizni kiriting.", reply_markup=ReplyKeyboardRemove())
     await state.set_state(Reg.name)
 
 
 @router.message(Reg.phone)
 async def reg_phone_invalid(message: Message):
-    await message.answer("Pastdagi <b>📱 Raqamni yuborish</b> tugmasini bosing.", reply_markup=phone_kb)
+    await message.answer("Pastdagi «Telefon raqamni yuborish» tugmasini bosing.", reply_markup=phone_kb)
 
 
 @router.message(Reg.name, F.text)
 async def reg_name(message: Message, state: FSMContext):
     name = message.text.strip()
     if len(name) < 2 or len(name) > 128 or name.startswith("/"):
-        await message.answer("Ismni to'g'ri kiriting (masalan: Aziz Karimov).")
+        await message.answer("Ism va familiyani to'liq kiriting. Masalan: Aziz Karimov")
         return
     await state.update_data(full_name=name)
-    await message.answer("3️⃣ Siz kimsiz?", reply_markup=type_kb)
+    await message.answer("<b>3/3</b> · Mijoz turini tanlang.", reply_markup=type_kb)
     await state.set_state(Reg.client_type)
 
 
@@ -176,7 +176,7 @@ async def reg_type(call: CallbackQuery, state: FSMContext):
     await call.message.edit_reply_markup(reply_markup=None)
     await call.answer()
     if ctype == "company":
-        await call.message.answer("🏢 Kompaniya (firma) nomini yozing:")
+        await call.message.answer("Kompaniya nomini kiriting.")
         await state.set_state(Reg.company)
     else:
         await finish_registration(call.message, state, call.from_user.id)
@@ -186,10 +186,10 @@ async def reg_type(call: CallbackQuery, state: FSMContext):
 async def reg_company(message: Message, state: FSMContext):
     name = message.text.strip()
     if len(name) < 2 or len(name) > 128:
-        await message.answer("Kompaniya nomini to'g'ri kiriting.")
+        await message.answer("Kompaniya nomini to'liq kiriting.")
         return
     await state.update_data(company_name=name)
-    await message.answer("🔢 INN (STIR) raqamini yozing:", reply_markup=skip_kb)
+    await message.answer("STIR (INN) raqamini kiriting.", reply_markup=skip_kb)
     await state.set_state(Reg.inn)
 
 
@@ -204,7 +204,7 @@ async def reg_inn_skip(call: CallbackQuery, state: FSMContext):
 async def reg_inn(message: Message, state: FSMContext):
     inn = re.sub(r"\D", "", message.text)
     if len(inn) not in (9, 14):
-        await message.answer("INN 9 xonali bo'lishi kerak. Qayta kiriting yoki o'tkazib yuboring.", reply_markup=skip_kb)
+        await message.answer("STIR 9 xonali raqamdan iborat. Qaytadan kiriting yoki o'tkazib yuboring.", reply_markup=skip_kb)
         return
     await state.update_data(inn=inn)
     await finish_registration(message, state, message.from_user.id)
@@ -261,7 +261,7 @@ async def take_order(call: CallbackQuery):
         order.taken_at = datetime.now(timezone.utc)
         await s.commit()
     await refresh_order_message(call, order, f"✋ {escape(call.from_user.full_name)} oldi — {datetime.now(notify.TZ):%H:%M}")
-    await call.answer("Buyurtma sizga biriktirildi ✅")
+    await call.answer("Buyurtma sizga biriktirildi")
 
 
 @router.callback_query(F.data.startswith("st:"))

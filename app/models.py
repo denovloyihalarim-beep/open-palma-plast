@@ -14,9 +14,9 @@ ORDER_STATUSES = {
     "new": "🟡 Qabul qilindi",
     "production": "🔵 Ishlab chiqarilmoqda",
     "ready": "🟢 Tayyor",
-    "delivering": "🚚 Yo'lda",
+    "delivering": "🟣 Yo'lda",
     "done": "✅ Yetkazildi",
-    "cancelled": "❌ Bekor qilindi",
+    "cancelled": "🔴 Bekor qilindi",
 }
 STATUS_FLOW = ["new", "production", "ready", "delivering", "done"]
 

@@ -11,7 +11,7 @@ DEFAULTS: dict[str, str] = {
     "support_phone": SUPPORT_PHONE,
     "support_username": SUPPORT_USERNAME,
     "working_hours": "Du–Sha, 09:00–18:00",
-    "pickup_address": "Sex manzili: (admin panelda kiriting)",
+    "pickup_address": "",  # admin paneldan kiritiladi
     "banner_title": "Zavod narxida polietilen plyonka",
     "banner_text": "Oq, ko'k va qora · 150 sm, 2 m, 6 m · ulgurji va chakana",
     "delivery_note": "Yetkazib berish narxi operator bilan kelishiladi",

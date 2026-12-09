@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 from . import store
 from .config import BRAND, WEBAPP_OPEN_URL, WEBAPP_URL
 from .db import Session
-from .models import ORDER_STATUSES, PAYMENT_METHODS, STATUS_FLOW, Order, User
+from .models import ORDER_STATUSES, STATUS_FLOW, Order, User
 
 log = logging.getLogger(__name__)
 TZ = timezone(timedelta(hours=5))
@@ -73,24 +73,24 @@ async def load_order(order_id: int) -> Order | None:
 
 
 def order_text(o: Order, for_admin: bool) -> str:
-    lines = [f"<b>🧾 Buyurtma #{o.id}</b>", f"Holat: <b>{ORDER_STATUSES.get(o.status, o.status)}</b>"]
+    lines = [f"<b>Buyurtma №{o.id}</b>", f"Holat: <b>{ORDER_STATUSES.get(o.status, o.status)}</b>"]
     if for_admin and o.assigned_name:
-        lines.append(f"👨‍💼 Mas'ul: <b>{escape(o.assigned_name)}</b>")
+        lines.append(f"Mas'ul: <b>{escape(o.assigned_name)}</b>")
     lines.append("")
     if for_admin and o.user:
         u = o.user
-        lines.append(f"👤 {escape(u.full_name or '-')}")
+        lines.append(f"<b>{escape(u.full_name or '-')}</b>")
         if u.client_type == "company" and u.company_name:
-            lines.append(f"🏢 {escape(u.company_name)}" + (f" (INN: {escape(u.inn)})" if u.inn else ""))
-        lines.append(f"📞 {escape(u.phone or '-')}" + (f"  @{escape(u.username)}" if u.username else ""))
+            lines.append(f"{escape(u.company_name)}" + (f" · STIR {escape(u.inn)}" if u.inn else ""))
+        lines.append(f"{escape(u.phone or '-')}" + (f" · @{escape(u.username)}" if u.username else ""))
         lines.append("")
     for i, it in enumerate(o.items, 1):
-        opts = ", ".join(escape(f"Kod {v}" if k == "Kod" else v) for k, v in (it.options or {}).items())
-        lines.append(f"{i}. <b>{escape(it.product_name)}</b>" + (f" ({opts})" if opts else ""))
+        opts = " · ".join(escape(f"Kod {v}" if k == "Kod" else v) for k, v in (it.options or {}).items() if k != "Rang")
+        lines.append(f"{i}. <b>{escape(it.product_name)}</b>" + (f" · {opts}" if opts else ""))
         if it.unit_price:
             line = f"   {qty(it.qty)} {it.unit} × {money(it.unit_price)} = {money(it.total + it.discount)}"
         else:
-            line = f"   {qty(it.qty)} {it.unit} — <i>narx kelishiladi</i>"
+            line = f"   {qty(it.qty)} {it.unit}"
         if it.discount:
             line += f"  <i>(−{money(it.discount)})</i>"
         lines.append(line)
@@ -100,18 +100,19 @@ def order_text(o: Order, for_admin: bool) -> str:
     if o.delivery_fee:
         lines.append(f"Yetkazib berish: {money(o.delivery_fee)}")
     if any(not it.unit_price for it in o.items):
-        lines.append(f"💰 <b>Jami: {money(o.total)}</b> + kelishiladigan narxlar" if o.total else "💰 <b>Narx operator tomonidan aytiladi</b>")
+        lines.append(f"Jami: <b>{money(o.total)}</b> (qolgani kelishiladi)" if o.total else "Narx: <b>kelishiladi</b>")
     else:
-        lines.append(f"💰 <b>Jami: {money(o.total)}</b>")
-    lines.append(f"💳 To'lov: {PAYMENT_METHODS.get(o.payment_method, o.payment_method)}")
+        lines.append(f"Jami: <b>{money(o.total)}</b>")
+    pay = {"cash": "naqd", "click": "Click", "payme": "Payme", "transfer": "pul o'tkazma"}
+    lines.append(f"To'lov: {pay.get(o.payment_method, o.payment_method)}")
     if o.delivery_type == "pickup":
-        lines.append("🏭 Olib ketish (sexdan)")
+        lines.append("Qabul qilish: olib ketish (sexdan)")
     else:
-        lines.append(f"🚚 Yetkazish: {escape(o.address or 'lokatsiya bo‘yicha')}")
+        lines.append(f"Yetkazib berish: {escape(o.address or 'lokatsiya bo‘yicha')}")
     if o.comment:
-        lines.append(f"💬 {escape(o.comment)}")
+        lines.append(f"Izoh: {escape(o.comment)}")
     if for_admin and o.admin_note:
-        lines.append(f"📝 <i>{escape(o.admin_note)}</i>")
+        lines.append(f"Ichki izoh: <i>{escape(o.admin_note)}</i>")
     return "\n".join(lines)
 
 
@@ -120,15 +121,15 @@ def admin_keyboard(o: Order) -> InlineKeyboardMarkup | None:
         return None
     rows = []
     if not o.assigned_tg_id:
-        rows.append([InlineKeyboardButton(text="✋ Men oldim", callback_data=f"take:{o.id}")])
+        rows.append([InlineKeyboardButton(text="✋ Qabul qildim", callback_data=f"take:{o.id}")])
     idx = STATUS_FLOW.index(o.status) if o.status in STATUS_FLOW else 0
     nxt = STATUS_FLOW[idx + 1:]
     if o.delivery_type == "pickup":
         nxt = [s for s in nxt if s != "delivering"]
-    btns = [InlineKeyboardButton(text=f"➡️ {ORDER_STATUSES[st]}", callback_data=f"st:{o.id}:{st}") for st in nxt[:2]]
+    btns = [InlineKeyboardButton(text=f"→ {ORDER_STATUSES[st].split(' ', 1)[-1]}", callback_data=f"st:{o.id}:{st}") for st in nxt[:2]]
     if btns:
         rows.append(btns)
-    rows.append([InlineKeyboardButton(text=ORDER_STATUSES["cancelled"], callback_data=f"st:{o.id}:cancelled")])
+    rows.append([InlineKeyboardButton(text="Bekor qilish", callback_data=f"st:{o.id}:cancelled")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -145,8 +146,8 @@ async def new_order(order_id: int, notify_client: bool = True):
         return
     async with Session() as s:
         n = await s.scalar(select(func.count(Order.id)).where(Order.user_id == o.user_id, Order.status != "cancelled")) or 0
-    tag = "🆕 Birinchi buyurtma! " if n <= 1 else f"🔁 {n}-buyurtma · "
-    text = f"🔔 <b>YANGI BUYURTMA</b>\n<i>{tag}{local(o.created_at):%d.%m %H:%M}</i>\n\n" + order_text(o, for_admin=True)
+    tag = "birinchi buyurtma" if n <= 1 else f"{n}-buyurtma"
+    text = f"🔔 <b>Yangi buyurtma</b> · {tag} · {local(o.created_at):%H:%M}\n\n" + order_text(o, for_admin=True)
     async for chat_id, _ in to_staff(text, reply_markup=admin_keyboard(o)):
         if o.lat is not None and o.lon is not None:
             try:
@@ -156,7 +157,7 @@ async def new_order(order_id: int, notify_client: bool = True):
     if not notify_client:
         return
     try:
-        await send(o.user.tg_id, "✅ Buyurtmangiz qabul qilindi! Tez orada operatorimiz siz bilan bog'lanadi.\n\n" + order_text(o, False))
+        await send(o.user.tg_id, "✓ Buyurtmangiz qabul qilindi. Menejerimiz tez orada siz bilan bog'lanadi.\n\n" + order_text(o, False))
     except Exception as e:  # noqa: BLE001
         log.warning("Mijozga yuborilmadi: %s", e)
 
@@ -166,24 +167,24 @@ async def new_user(user: User):
         return
     async with Session() as s:
         total = await s.scalar(select(func.count(User.id)).where(User.is_registered.is_(True))) or 0
-    lines = ["👤 <b>YANGI MIJOZ</b>", ""]
-    lines.append(f"Ism: <b>{escape(user.full_name or '-')}</b>")
-    lines.append(f"📞 {escape(user.phone or '-')}" + (f"  @{escape(user.username)}" if user.username else ""))
+    lines = ["👤 <b>Yangi mijoz</b>", ""]
+    lines.append(f"<b>{escape(user.full_name or '-')}</b>")
+    lines.append(f"{escape(user.phone or '-')}" + (f" · @{escape(user.username)}" if user.username else ""))
     if user.client_type == "company":
-        lines.append(f"🏢 {escape(user.company_name or 'Kompaniya')}" + (f" · INN {escape(user.inn)}" if user.inn else ""))
+        lines.append(f"{escape(user.company_name or 'Yuridik shaxs')}" + (f" · STIR {escape(user.inn)}" if user.inn else ""))
     else:
-        lines.append("Turi: jismoniy shaxs")
+        lines.append("Jismoniy shaxs")
     lines.append(f"\n<i>Jami mijozlar: {total}</i>")
     async for _ in to_staff("\n".join(lines)):
         pass
 
 
 STATUS_MESSAGES = {
-    "production": "🔵 Buyurtmangiz #{id} ishlab chiqarishga topshirildi.",
-    "ready": "🟢 Buyurtmangiz #{id} tayyor!",
-    "delivering": "🚚 Buyurtmangiz #{id} yo'lga chiqdi.",
-    "done": "✅ Buyurtma #{id} yetkazildi. Open Palma Plast'ni tanlaganingiz uchun rahmat!",
-    "cancelled": "❌ Buyurtma #{id} bekor qilindi. Savollar bo'lsa, biz bilan bog'laning.",
+    "production": "Buyurtma №{id} ishlab chiqarishga topshirildi.",
+    "ready": "Buyurtma №{id} tayyor. Yetkazib berish vaqtini tasdiqlash uchun siz bilan bog'lanamiz.",
+    "delivering": "Buyurtma №{id} yo'lga chiqdi.",
+    "done": "Buyurtma №{id} yetkazildi. Palma Plast 777 ni tanlaganingiz uchun rahmat.",
+    "cancelled": "Buyurtma №{id} bekor qilindi. Savollar bo'lsa, biz bilan bog'laning.",
 }
 
 
@@ -193,9 +194,9 @@ async def status_changed(order_id: int):
         return
     msg = STATUS_MESSAGES.get(o.status)
     if o.status == "ready" and o.delivery_type == "pickup":
-        msg = "🟢 Buyurtmangiz #{id} tayyor! Sexdan olib ketishingiz mumkin."
+        msg = "Buyurtma №{id} tayyor. Sexdan olib ketishingiz mumkin."
         if store.get("pickup_address"):
-            msg += "\n🏭 " + escape(store.get("pickup_address"))
+            msg += "\nManzil: " + escape(store.get("pickup_address"))
     if msg:
         try:
             await send(o.user.tg_id, msg.format(id=o.id))
@@ -207,7 +208,7 @@ async def order_cancelled_by_client(order_id: int):
     o = await load_order(order_id)
     if not get_bot() or not o:
         return
-    async for _ in to_staff(f"⚠️ Mijoz <b>{escape(o.user.full_name or '')}</b> buyurtma <b>#{o.id}</b> ni bekor qildi."):
+    async for _ in to_staff(f"⚠️ Mijoz <b>{escape(o.user.full_name or '')}</b> buyurtma <b>№{o.id}</b> ni bekor qildi."):
         pass
 
 
@@ -218,11 +219,11 @@ async def broadcast(tg_ids: list[int], text: str, with_button: bool = True):
     if with_button and WEBAPP_URL.startswith("https://"):
         from aiogram.types import WebAppInfo
 
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🛍 Do'konni ochish", web_app=WebAppInfo(url=WEBAPP_OPEN_URL))]])
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Katalogni ochish", web_app=WebAppInfo(url=WEBAPP_OPEN_URL))]])
     ok = 0
     for tg_id in tg_ids:
         try:
-            await send(tg_id, f"📢 <b>{BRAND}</b>\n\n{escape(text)}", reply_markup=kb)
+            await send(tg_id, f"<b>{BRAND}</b>\n\n{escape(text)}", reply_markup=kb)
             ok += 1
         except Exception:  # noqa: BLE001
             pass
@@ -251,8 +252,8 @@ async def check_reminders():
         await s.commit()
     for o in orders:
         text = (
-            f"⏰ <b>Diqqat!</b> Buyurtma <b>#{o.id}</b> {minutes} daqiqadan beri hech kim tomonidan olinmadi.\n"
-            f"👤 {escape(o.user.full_name or '')} · 📞 {escape(o.user.phone or '')}\n💰 {money(o.total)}"
+            f"⏰ <b>Buyurtma №{o.id}</b> {minutes} daqiqadan beri qabul qilinmagan.\n"
+            f"{escape(o.user.full_name or '')} · {escape(o.user.phone or '')}"
         )
         async for _ in to_staff(text, reply_markup=admin_keyboard(o)):
             pass
