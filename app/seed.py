@@ -145,3 +145,22 @@ async def seed():
         await s.commit()
     await store.update({"catalog_version": CATALOG_VERSION})
     log.info("Palma Plast 777 katalogi yuklandi")
+
+
+async def open_registration():
+    """Bir martalik: tasdiqlashni o'chiradi va kutib qolgan mijozlarni tasdiqlab, ularga xabar yuboradi."""
+    if store.get("approval_reset") == "1":
+        return []
+    from .models import User
+
+    async with Session() as s:
+        pending = (
+            await s.scalars(select(User).where(User.is_registered.is_(True), User.is_approved.is_(False), User.is_blocked.is_(False)))
+        ).all()
+        for u in pending:
+            u.is_approved = True
+        await s.commit()
+        ids = [u.id for u in pending]
+    await store.update({"require_approval": "0", "approval_reset": "1"})
+    log.info("Ro'yxatdan o'tish ochildi, tasdiqlangan mijozlar: %d", len(ids))
+    return ids

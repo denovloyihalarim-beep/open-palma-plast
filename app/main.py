@@ -14,7 +14,7 @@ from .admin_api import router as admin_router
 from .api import router as api_router
 from .bot import run_polling
 from .db import init_db
-from .seed import seed
+from .seed import open_registration, seed
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("palma")
@@ -29,7 +29,17 @@ async def lifespan(app: FastAPI):
     await init_db()
     await seed()
     await store.load()
+    approved = await open_registration()
     tasks = [asyncio.create_task(run_polling()), asyncio.create_task(notify.scheduler())]
+
+    async def welcome_back():
+        await asyncio.sleep(5)
+        for uid in approved:
+            await notify.user_verdict(uid, True)
+            await asyncio.sleep(0.1)
+
+    if approved:
+        tasks.append(asyncio.create_task(welcome_back()))
     log.info("Open Palma Plast ishga tushdi")
     yield
     for t in tasks:

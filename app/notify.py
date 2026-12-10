@@ -171,7 +171,8 @@ async def new_user(user: User):
     async with Session() as s:
         total = await s.scalar(select(func.count(User.id)).where(User.is_registered.is_(True))) or 0
     pending = not user.is_approved
-    lines = ["👤 <b>Yangi do'kon</b>" + (" · tasdiqlash kutilmoqda" if pending else ""), ""]
+    kind = "do'kon egasi" if user.client_type == "shop" else "oddiy mijoz"
+    lines = [f"👤 <b>Yangi mijoz</b> · {kind}" + (" · tasdiqlash kutilmoqda" if pending else ""), ""]
     lines.append(f"<b>{escape(user.full_name or '-')}</b>")
     lines.append(f"{escape(user.phone or '-')}" + (f" · @{escape(user.username)}" if user.username else ""))
     if user.company_name:
@@ -210,7 +211,7 @@ async def user_verdict(user_id: int, approved: bool):
         else:
             await send(
                 user.tg_id,
-                "Afsuski, arizangiz tasdiqlanmadi. Bot faqat do'kon egalariga ulgurji savdo uchun mo'ljallangan.\n"
+                "Afsuski, arizangiz tasdiqlanmadi.\n"
                 f"Savollar bo'lsa: {escape(store.get('support_phone'))}",
             )
     except Exception as e:  # noqa: BLE001

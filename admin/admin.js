@@ -602,7 +602,7 @@
           <div class="card card-pad stack"><div class="card-title" style="margin:0">Bildirishnomalar</div>
             ${f("orders_chat_id", "Buyurtmalar guruhi ID si", "-100...", "Botni guruhga qo'shib, guruhda /guruh yozsangiz avtomatik to'ladi. Bo'sh bo'lsa — adminlarga shaxsan.")}
             <label class="switch"><input type="checkbox" id="s_nu" ${s.notify_new_users === "1" ? "checked" : ""}><i></i>Yangi mijoz ro'yxatdan o'tsa xabar berish</label>
-            <label class="switch"><input type="checkbox" id="s_ra" ${s.require_approval === "1" ? "checked" : ""}><i></i>Yangi do'konlarni tasdiqlash talab qilinsin</label>
+            <label class="switch"><input type="checkbox" id="s_ra" ${s.require_approval === "1" ? "checked" : ""}><i></i>Yangi mijozlarni tasdiqlash talab qilinsin</label>
             <div class="grid2">
               ${f("remind_minutes", "Eslatma (daqiqa)", "10", "Yangi buyurtmani hech kim olmasa. 0 — o'chiq")}
               ${f("report_time", "Kunlik hisobot vaqti", "19:00", "Bo'sh — o'chiq")}

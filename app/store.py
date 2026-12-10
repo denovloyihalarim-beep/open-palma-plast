@@ -19,7 +19,8 @@ DEFAULTS: dict[str, str] = {
     "payments": "cash,click,payme,transfer",
     "orders_chat_id": str(ADMIN_CHAT_ID or ""),
     "notify_new_users": "1",
-    "require_approval": "1",  # yangi do'konlar admin tasdig'idan keyin buyurtma beradi  # yangi mijoz ro'yxatdan o'tsa guruhga xabar
+    "require_approval": "0",  # 1 — yangi mijozlar admin tasdig'idan keyin buyurtma beradi
+    "approval_reset": "",  # yangi mijoz ro'yxatdan o'tsa guruhga xabar
     "remind_minutes": "10",  # yangi buyurtmani hech kim olmasa, necha daqiqadan keyin eslatish (0 — o'chiq)
     "report_time": "19:00",  # kunlik hisobot vaqti (Toshkent), bo'sh — o'chiq
     "last_report_date": "",
